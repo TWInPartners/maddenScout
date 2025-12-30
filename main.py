@@ -54,6 +54,7 @@ class DraftClassDB:
                 acceleration INTEGER,
                 strength INTEGER,
                 awareness INTEGER,
+                injury INTEGER,
                 skills_json TEXT,
                 is_created INTEGER DEFAULT 0,
                 logo_path TEXT 
@@ -67,11 +68,11 @@ class DraftClassDB:
             INSERT INTO rookies (draft_year, name, position, school, class_year, age, 
                                height, weight, jersey_num, race, appearance_notes, equipment_notes,
                                projected_round, draft_grade_tag, dev_trait, ovr_rating, 
-                               speed, acceleration, strength, awareness, skills_json, is_created, logo_path)
+                               speed, acceleration, strength, awareness, injury, skills_json, is_created, logo_path)
             VALUES (:draft_year, :name, :pos, :school, :class, :age, 
                     :height, :weight, :jersey_num, :race, :app_notes, :equip_notes,
                     :projected_round, :draft_grade_tag, :dev_trait, :ovr, 
-                    :speed, :accel, :str, :awr, :skills_json, 0, :logo)
+                    :speed, :accel, :str, :awr, :inj, :skills_json, 0, :logo)
         """, {**data, 'skills_json': skills_str})
         self.conn.commit()
 
@@ -82,7 +83,7 @@ class DraftClassDB:
                 name = :name, school = :school, height = :height, weight = :weight,
                 jersey_num = :jersey_num, race = :race, appearance_notes = :app_notes, equipment_notes = :equip_notes,
                 ovr_rating = :ovr, speed = :speed, acceleration = :accel, strength = :str,
-                awareness = :awr, skills_json = :skills_json, logo_path = :logo
+                awareness = :awr, injury = :inj, skills_json = :skills_json, logo_path = :logo
             WHERE id = :id
         """, {**data, 'skills_json': skills_str, 'id': player_id})
         self.conn.commit()
@@ -129,7 +130,7 @@ class DraftClassDB:
             writer = csv.writer(f)
             writer.writerow(
                 ["ID", "Year", "Name", "Pos", "School", "Class", "Age", "Ht", "Wt", "Jsy", "Race", "App", "Equip",
-                 "Round", "Tag", "Dev", "OVR", "Spd", "Acc", "Str", "Awr", "Skills", "Created", "Logo"])
+                 "Round", "Tag", "Dev", "OVR", "Spd", "Acc", "Str", "Awr", "Inj", "Skills", "Created", "Logo"])
             writer.writerows(data)
 
     def import_from_csv(self, filename):
@@ -148,13 +149,13 @@ class DraftClassDB:
                         INSERT INTO rookies (draft_year, name, position, school, class_year, age, 
                                            height, weight, jersey_num, race, appearance_notes, equipment_notes,
                                            projected_round, draft_grade_tag, dev_trait, ovr_rating, 
-                                           speed, acceleration, strength, awareness, skills_json, is_created, logo_path)
+                                           speed, acceleration, strength, awareness, injury, skills_json, is_created, logo_path)
                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """, (
                         int(row[1]), row[2], row[3], row[4], row[5], int(row[6]),
                         row[7], int(row[8]), int(row[9]), row[10], row[11], row[12],
                         row[13], row[14], row[15], int(row[16]), int(row[17]),
-                        int(row[18]), int(row[19]), int(row[20]), row[21], is_created, logo_path
+                        int(row[18]), int(row[19]), int(row[20]), int(row[21]), row[22], is_created, logo_path
                     ))
                     count += 1
                 except Exception as e:
@@ -170,23 +171,22 @@ class DraftClassDB:
 class RookieEngine:
     def __init__(self):
         self.pos_config = {
-            'QB': ['Throw Power', 'Short Acc', 'Med Acc', 'Deep Acc', 'Throw Under Pressure', 'Break Sack',
-                   'Play Action', 'Throw on Run'],
-            'HB': ['Carrying', 'BC Vision', 'Break Tackle', 'Change of Direction', 'Juke Move', 'Spin Move',
-                   'Stiff Arm', 'Trucking', 'Catching'],
-            'WR': ['Catching', 'Spec Catch', 'Catch in Traffic', 'Short Route', 'Med Route', 'Deep Route', 'Release',
-                   'Jumping', 'Change of Direction'],
-            'TE': ['Catching', 'Run Block', 'Pass Block', 'Short Route', 'Med Route', 'Spectacular Catch',
-                   'Catch in Traffic', 'Release'],
-            'OL': ['Pass Block', 'Pass Block Pwr', 'Pass Block Fin', 'Run Block', 'Run Block Pwr', 'Run Block Fin',
-                   'Impact Block', 'Lead Block'],
-            'DL': ['Block Shedding', 'Power Move', 'Finesse Move', 'Tackling', 'Pursuit', 'Hit Power', 'Play Rec'],
-            'LB': ['Tackling', 'Block Shedding', 'Pursuit', 'Man Coverage', 'Zone Coverage', 'Hit Power', 'Play Rec',
-                   'Change of Direction'],
-            'CB': ['Man Coverage', 'Zone Coverage', 'Press', 'Play Rec', 'Catching', 'Change of Direction', 'Jumping'],
-            'S': ['Zone Coverage', 'Man Coverage', 'Tackling', 'Pursuit', 'Hit Power', 'Play Rec',
-                  'Change of Direction', 'Catching'],
-            'K/P': ['Kick Power', 'Kick Accuracy']
+            'QB': ['Throw Power', 'Short Acc', 'Med Acc', 'Deep Acc', 'Throw on Run', 'Play Action', 'Throw Under Pressure', 'Carrying', 'Break Sack', 'Change of Direction', 'Juke Move', 'Spin Move'],
+            'HB': ['Carrying', 'Break Tackle', 'Trucking', 'Elusiveness', 'BC Vision', 'Catching', 'Kick Return', 'Change of Direction', 'Juke Move', 'Spin Move', 'Break Tackle', 'Carrying', 'Catching', 'Catch in Traffic', 'Jumping', 'Stiff Arm', 'Trucking', 'Short Route', 'Med Route', 'Deep Route', 'Ball Carrier Vision', 'Pass Block', 'Release'],
+            'WR': ['Catching', 'Catch in Traffic', 'Spec Catch', 'Short Route', 'Med Route', 'Deep Route', 'Kick Return', 'Carrying', 'Release', 'Change of Direction', 'Juke Move', 'Spin Move', 'Break Tackle', 'Jumping', 'BC Vision'],
+            'TE': ['Catching', 'Catch in Traffic', 'Spec Catch', 'Carrying', 'Run Block', 'Run Block Power', 'Run Block Finesse', 'Pass Block', 'Pass Block Power', 'Pass Block Finesse', 'Short Route', 'Med Route', 'Deep Route', 'Release', 'BC Vision', 'Lead Block', 'Break Tackle', 'Trucking', 'Break Tackle', 'Stiff Arm', 'Impact Blocking', 'Change of Direction'],
+            'OT': ['Run Block', 'Run Block Power', 'Run Block Finesse', 'Pass Block', 'Pass Block Power', 'Pass Block Finesse', 'Impact Block', 'Change of Direction', 'Lead Block', 'Toughness'],
+            'G': ['Run Block', 'Run Block Power', 'Run Block Finesse', 'Pass Block', 'Pass Block Power', 'Pass Block Finesse', 'Impact Block', 'Change of Direction', 'Lead Block', 'Toughness'],
+            'C': ['Run Block', 'Run Block Power', 'Run Block Finesse', 'Pass Block', 'Pass Block Power', 'Pass Block Finesse', 'Impact Block', 'Change of Direction', 'Lead Block', 'Toughness'],
+            'DT': ['Block Shedding', 'Power Move', 'Finesse Move', 'Tackling', 'Pursuit', 'Hit Power', 'Toughness', 'Play Rec'],
+            'REDG': ['Block Shedding', 'Power Move', 'Finesse Move', 'Tackling', 'Pursuit', 'Hit Power', 'Toughness', 'Play Rec'],
+            'LEDG': ['Block Shedding', 'Power Move', 'Finesse Move', 'Tackling', 'Pursuit', 'Hit Power', 'Toughness', 'Play Rec'],
+            'WILL': ['Tackling', 'Block Shedding', 'Pursuit', 'Man Coverage', 'Zone Coverage', 'Hit Power', 'Change of Direction', 'Press', 'Play Rec', 'Toughness', 'Jumping', 'Power Move', 'Finesse Move'],
+            'MIKE': ['Tackling', 'Block Shedding', 'Pursuit', 'Man Coverage', 'Zone Coverage', 'Hit Power', 'Play Rec', 'Change of Direction', 'Hit Power', 'Toughness', 'Jumping', 'Power Move', 'Finesse Move'],
+            'SAM': ['Tackling', 'Block Shedding', 'Pursuit', 'Man Coverage', 'Zone Coverage', 'Hit Power', 'Change of Direction', 'Press', 'Play Rec', 'Toughness', 'Jumping', 'Power Move', 'Finesse Move'],
+            'CB': ['Man Coverage', 'Zone Coverage', 'Press', 'Play Rec', 'Catching', 'Change of Direction', 'Play Rec', 'Spec Catch', 'Catch in Traffic', 'Carrying', 'Jumping', 'Hit Power', 'Tackle', 'Pursuit'],
+            'S': ['Zone Coverage', 'Man Coverage', 'Tackling', 'Pursuit', 'Hit Power', 'Play Rec', 'Block Shedding', 'Hit Power', 'Jumping', 'Toughness', 'Catching', 'Catch in Traffic', 'Carrying', 'Catch in Traffic', 'Spec Catch', 'Press', 'Pursuit'],
+            'K/P': ['Kick Power', 'Kick Accuracy', 'Carrying', 'Short Acc', 'Med Acc', 'Deep Acc', 'Throw on Run', 'Throw Power']
         }
 
     def calculate_age(self, class_input):
@@ -247,6 +247,62 @@ class RookieEngine:
         total_mod = round_decay * luck_mod
         phys_mod = max(total_mod, 0.90) if tag == "BUST" else max(total_mod, round_decay)
 
+        # --- NEW INJURY CALCULATION LOGIC ---
+        pos = raw['pos']
+        try:
+            p_weight = int(raw['weight'])
+        except:
+            p_weight = 220  # Fallback default
+
+        # 1. Define NFL Averages & Risk Profiles
+        # 'avg': Avg Weight, 'high_speed': Boolean (open field hits vs trench warfare)
+        pos_physics = {
+            'QB': {'avg': 225, 'high_speed': False},
+            'HB': {'avg': 215, 'high_speed': True},
+            'WR': {'avg': 200, 'high_speed': True},
+            'TE': {'avg': 255, 'high_speed': True},
+            'OL': {'avg': 315, 'high_speed': False},
+            'DL': {'avg': 300, 'high_speed': False},
+            'LB': {'avg': 240, 'high_speed': True},
+            'CB': {'avg': 195, 'high_speed': True},
+            'S': {'avg': 208, 'high_speed': True},
+            'K/P': {'avg': 205, 'high_speed': False}
+        }
+
+        # Get data or default to LB stats if missing
+        p_data = pos_physics.get(pos, {'avg': 240, 'high_speed': True})
+
+        # 2. Weight Deviation (Sturdiness)
+        # Heavier players relative to their position absorb hits better.
+        # +0.5 Injury for every lb over average, capped at +/- 7 points
+        weight_diff = p_weight - p_data['avg']
+        sturdiness_bonus = max(min(weight_diff * 0.5, 7), -7)
+
+        # 3. Collision Exposure & Randomization
+        # Start with a base of 87 (Solid starter)
+        base_inj = 87
+
+        if p_data['high_speed']:
+            # High speed positions take more wear and tear (-4 base)
+            # BUT they have high variance (some are glass, some are iron)
+            exposure_penalty = -4
+            random_factor = random.randint(-12, 8)  # Wider swing for realism
+        elif pos in ['OL', 'DL']:
+            # Trench players take constant low-speed force
+            exposure_penalty = -2
+            random_factor = random.randint(-5, 5)  # More consistent
+        else:
+            # QB/K/P (Protected positions)
+            exposure_penalty = 4
+            random_factor = random.randint(-5, 8)
+
+        # Calculate Final Injury Rating
+        final_inj = int(base_inj + sturdiness_bonus + exposure_penalty + random_factor)
+
+        # Clamp between 50 (Glass) and 99 (Indestructible)
+        final_inj = max(min(final_inj, 99), 50)
+        # ------------------------------------
+
         app_list = []
         if raw.get('is_long_hair'): app_list.append("Long Hair")
         if raw.get('is_locs'): app_list.append("Locs")
@@ -260,7 +316,7 @@ class RookieEngine:
             'class': raw['class'],
             'age': self.calculate_age(raw['class']),
             'height': raw['height'],
-            'weight': int(raw['weight']),
+            'weight': p_weight,
             'jersey_num': int(raw['jersey']),
             'race': raw['race'],
             'app_notes': ", ".join(app_list),
@@ -272,7 +328,8 @@ class RookieEngine:
             'speed': min(int(int(raw['speed']) * phys_mod * 0.99), 99),
             'accel': min(int(int(raw['accel']) * phys_mod * 0.99), 99),
             'str': min(int(int(raw['str']) * phys_mod), 99),
-            'awr': min(int(max(int(raw['awr']) * total_mod * 0.65, 50)), 99)
+            'awr': min(int(max(int(raw['awr']) * total_mod * 0.65, 50)), 99),
+            'inj': final_inj  # <-- Applied Calculated Value
         }
 
         skill_dict = {}
