@@ -4,15 +4,30 @@
     <option name="autoReloadType" value="SELECTIVE" />
   </component>
   <component name="ChangeListManager">
-    <list default="true" id="6a883408-d8e5-4d22-99e3-df61339e1249" name="Changes" comment="Init Commit; Current bug when attempting to process the player." />
+    <list default="true" id="6a883408-d8e5-4d22-99e3-df61339e1249" name="Changes" comment="Current bug when attempting to process the player.">
+      <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/madden_draft_v7.db" beforeDir="false" afterPath="$PROJECT_DIR$/madden_draft_v7.db" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/main.py" beforeDir="false" afterPath="$PROJECT_DIR$/main.py" afterDir="false" />
+    </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
     <option name="HIGHLIGHT_NON_ACTIVE_CHANGELIST" value="false" />
     <option name="LAST_RESOLUTION" value="IGNORE" />
   </component>
   <component name="Git.Settings">
+    <option name="RECENT_BRANCH_BY_REPOSITORY">
+      <map>
+        <entry key="$PROJECT_DIR$" value="master" />
+      </map>
+    </option>
     <option name="RECENT_GIT_ROOT_PATH" value="$PROJECT_DIR$" />
   </component>
+  <component name="GitHubPullRequestSearchHistory"><![CDATA[{
+  "lastFilter": {
+    "state": "OPEN",
+    "assignee": "TWInPartners"
+  }
+}]]></component>
   <component name="GithubPullRequestsUISettings"><![CDATA[{
   "selectedUrlAndAccountId": {
     "url": "https://github.com/TWInPartners/maddenScout.git",
@@ -33,7 +48,7 @@
     "Python.main.executor": "Run",
     "RunOnceActivity.ShowReadmeOnStart": "true",
     "RunOnceActivity.git.unshallow": "true",
-    "git-widget-placeholder": "master",
+    "git-widget-placeholder": "Bug-Fix",
     "last_opened_file_path": "C:/Users/Admin/PycharmProjects/PythonProject/Madden Draft Class Converter"
   }
 }]]></component>
@@ -76,7 +91,15 @@
       <option name="project" value="LOCAL" />
       <updated>1767097336969</updated>
     </task>
-    <option name="localTasksCounter" value="3" />
+    <task id="LOCAL-00003" summary="Current bug when attempting to process the player.">
+      <option name="closed" value="true" />
+      <created>1767097566691</created>
+      <option name="number" value="00003" />
+      <option name="presentableId" value="LOCAL-00003" />
+      <option name="project" value="LOCAL" />
+      <updated>1767097566691</updated>
+    </task>
+    <option name="localTasksCounter" value="4" />
     <servers />
   </component>
   <component name="Vcs.Log.Tabs.Properties">
@@ -92,6 +115,7 @@
   </component>
   <component name="VcsManagerConfiguration">
     <MESSAGE value="Init Commit; Current bug when attempting to process the player." />
-    <option name="LAST_COMMIT_MESSAGE" value="Init Commit; Current bug when attempting to process the player." />
+    <MESSAGE value="Current bug when attempting to process the player." />
+    <option name="LAST_COMMIT_MESSAGE" value="Current bug when attempting to process the player." />
   </component>
 </project>

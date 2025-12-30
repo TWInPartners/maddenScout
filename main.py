@@ -12,8 +12,8 @@ class DraftClassDB:
         self.cursor = self.conn.cursor()
         self.create_tables()
 
+    # Create a table to store Rookie data
     def create_tables(self):
-        # We replaced specific skill columns with 'skills_json' to hold dynamic data
         self.cursor.execute("""
             CREATE TABLE IF NOT EXISTS rookies (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -27,32 +27,24 @@ class DraftClassDB:
                 draft_grade_tag TEXT,
                 dev_trait TEXT,
                 ovr_rating INTEGER,
-
-                -- Base Physicals (Universal)
                 speed INTEGER,
                 acceleration INTEGER,
-                agility INTEGER,
                 strength INTEGER,
                 awareness INTEGER,
-                stamina INTEGER,
-                injury INTEGER,
-
-                -- Dynamic Skills (Stored as JSON Text)
                 skills_json TEXT 
             )
         """)
         self.conn.commit()
 
     def save_player(self, data):
-        # Convert the dictionary of skills into a JSON string for storage
         skills_str = json.dumps(data['skills'])
-
+        # --- FIX: Updated placeholders to match dictionary keys exactly ---
         self.cursor.execute("""
             INSERT INTO rookies (draft_year, name, position, school, class_year, age, 
                                projected_round, draft_grade_tag, dev_trait, ovr_rating, 
                                speed, acceleration, strength, awareness, skills_json)
             VALUES (:draft_year, :name, :pos, :school, :class, :age, 
-                    :proj_round, :tag, :dev_trait, :ovr, 
+                    :projected_round, :draft_grade_tag, :dev_trait, :ovr, 
                     :speed, :accel, :str, :awr, :skills_json)
         """, {**data, 'skills_json': skills_str})
         self.conn.commit()
@@ -69,26 +61,48 @@ class DraftClassDB:
 # --- 2. LOGIC ENGINE ---
 class RookieEngine:
     def __init__(self):
-        # EXPANDED CONFIG: Different positions now have different stat requirements
         self.pos_config = {
-            'QB': ['Throw Power', 'Short Acc', 'Med Acc', 'Deep Acc', 'Throw on Run', 'Play Action', 'Throw Under Pressure', 'Carrying', 'Break Sack', 'Change of Direction', 'Juke Move', 'Spin Move'],
-            'HB': ['Carrying', 'Break Tackle', 'Trucking', 'Elusiveness', 'BC Vision', 'Catching', 'Kick Return', 'Change of Direction', 'Juke Move', 'Spin Move', 'Break Tackle', 'Carrying', 'Catching', 'Catch in Traffic', 'Jumping', 'Stiff Arm', 'Trucking', 'Short Route', 'Med Route', 'Deep Route', 'Ball Carrier Vision', 'Pass Block', 'Release'],
-            'WR': ['Catching', 'Catch in Traffic', 'Spec Catch', 'Short Route', 'Med Route', 'Deep Route', 'Kick Return', 'Carrying', 'Release', 'Change of Direction', 'Juke Move', 'Spin Move', 'Break Tackle', 'Jumping', 'BC Vision'],
-            'TE': ['Catching', 'Catch in Traffic', 'Spec Catch', 'Carrying', 'Run Block', 'Run Block Power', 'Run Block Finesse', 'Pass Block', 'Pass Block Power', 'Pass Block Finesse', 'Short Route', 'Med Route', 'Deep Route', 'Release', 'BC Vision', 'Lead Block', 'Break Tackle', 'Trucking', 'Break Tackle', 'Stiff Arm', 'Impact Blocking', 'Change of Direction'],
-            'OL': ['Run Block', 'Run Block Power', 'Run Block Finesse', 'Pass Block', 'Pass Block Power', 'Pass Block Finesse', 'Impact Block', 'Change of Direction', 'Lead Block', 'Thoughness'],
-            'G': ['Run Block', 'Run Block Power', 'Run Block Finesse', 'Pass Block', 'Pass Block Power', 'Pass Block Finesse', 'Impact Block', 'Change of Direction', 'Lead Block', 'Thoughness'],
-            'C': ['Run Block', 'Run Block Power', 'Run Block Finesse', 'Pass Block', 'Pass Block Power', 'Pass Block Finesse', 'Impact Block', 'Change of Direction', 'Lead Block', 'Thoughness'],
-            'DT': ['Block Shedding', 'Power Move', 'Finesse Move', 'Tackling', 'Pursuit', 'Hit Power', 'Toughness', 'Play Rec'],
-            'REDG': ['Block Shedding', 'Power Move', 'Finesse Move', 'Tackling', 'Pursuit', 'Hit Power', 'Toughness', 'Play Rec'],
-            'LEDG': ['Block Shedding', 'Power Move', 'Finesse Move', 'Tackling', 'Pursuit', 'Hit Power', 'Toughness', 'Play Rec'],
-            'WILL': ['Tackling', 'Block Shedding', 'Pursuit', 'Man Coverage', 'Zone Coverage', 'Hit Power', 'Change of Direction', 'Press', 'Play Rec', 'Toughness', 'Jumping', 'Power Move', 'Finesse Move'],
-            'MIKE': ['Tackling', 'Block Shedding', 'Pursuit', 'Man Coverage', 'Zone Coverage', 'Hit Power', 'Play Rec', 'Change of Direction', 'Hit Power', 'Toughness', 'Jumping', 'Power Move', 'Finesse Move'],
-            'SAM': ['Tackling', 'Block Shedding', 'Pursuit', 'Man Coverage', 'Zone Coverage', 'Hit Power', 'Change of Direction', 'Press', 'Play Rec', 'Toughness', 'Jumping', 'Power Move', 'Finesse Move'],
-            'CB': ['Man Coverage', 'Zone Coverage', 'Press', 'Play Rec', 'Catching', 'Change of Direction', 'Play Rec', 'Spec Catch', 'Catch in Traffic', 'Carrying', 'Jumping', 'Hit Power', 'Tackle', 'Pursuit'],
-            'S': ['Zone Coverage', 'Man Coverage', 'Tackling', 'Pursuit', 'Hit Power', 'Play Rec', 'Block Shedding', 'Hit Power', 'Jumping', 'Toughness', 'Catching', 'Catch in Traffic', 'Carrying', 'Catch in Traffic', 'Spec Catch', 'Press', 'Pursuit'],
-            'K/P': ['Kick Power', 'Kick Accuracy', 'Carrying', 'Short Acc', 'Med Acc', 'Deep Acc', 'Throw on Run', 'Throw Power']
+            'QB': ['Throw Power', 'Short Acc', 'Med Acc', 'Deep Acc', 'Throw on Run', 'Play Action',
+                   'Throw Under Pressure', 'Carrying', 'Break Sack', 'Change of Direction', 'Juke Move', 'Spin Move'],
+            'HB': ['Carrying', 'Break Tackle', 'Trucking', 'Elusiveness', 'BC Vision', 'Catching', 'Kick Return',
+                   'Change of Direction', 'Juke Move', 'Spin Move', 'Break Tackle', 'Carrying', 'Catching',
+                   'Catch in Traffic', 'Jumping', 'Stiff Arm', 'Trucking', 'Short Route', 'Med Route', 'Deep Route',
+                   'Ball Carrier Vision', 'Pass Block', 'Release'],
+            'WR': ['Catching', 'Catch in Traffic', 'Spec Catch', 'Short Route', 'Med Route', 'Deep Route',
+                   'Kick Return', 'Carrying', 'Release', 'Change of Direction', 'Juke Move', 'Spin Move',
+                   'Break Tackle', 'Jumping', 'BC Vision'],
+            'TE': ['Catching', 'Catch in Traffic', 'Spec Catch', 'Carrying', 'Run Block', 'Run Block Power',
+                   'Run Block Finesse', 'Pass Block', 'Pass Block Power', 'Pass Block Finesse', 'Short Route',
+                   'Med Route', 'Deep Route', 'Release', 'BC Vision', 'Lead Block', 'Break Tackle', 'Trucking',
+                   'Break Tackle', 'Stiff Arm', 'Impact Blocking', 'Change of Direction'],
+            'OL': ['Run Block', 'Run Block Power', 'Run Block Finesse', 'Pass Block', 'Pass Block Power',
+                   'Pass Block Finesse', 'Impact Block', 'Change of Direction', 'Lead Block', 'Thoughness'],
+            'G': ['Run Block', 'Run Block Power', 'Run Block Finesse', 'Pass Block', 'Pass Block Power',
+                  'Pass Block Finesse', 'Impact Block', 'Change of Direction', 'Lead Block', 'Thoughness'],
+            'C': ['Run Block', 'Run Block Power', 'Run Block Finesse', 'Pass Block', 'Pass Block Power',
+                  'Pass Block Finesse', 'Impact Block', 'Change of Direction', 'Lead Block', 'Thoughness'],
+            'DT': ['Block Shedding', 'Power Move', 'Finesse Move', 'Tackling', 'Pursuit', 'Hit Power', 'Toughness',
+                   'Play Rec'],
+            'REDG': ['Block Shedding', 'Power Move', 'Finesse Move', 'Tackling', 'Pursuit', 'Hit Power', 'Toughness',
+                     'Play Rec'],
+            'LEDG': ['Block Shedding', 'Power Move', 'Finesse Move', 'Tackling', 'Pursuit', 'Hit Power', 'Toughness',
+                     'Play Rec'],
+            'WILL': ['Tackling', 'Block Shedding', 'Pursuit', 'Man Coverage', 'Zone Coverage', 'Hit Power',
+                     'Change of Direction', 'Press', 'Play Rec', 'Toughness', 'Jumping', 'Power Move', 'Finesse Move'],
+            'MIKE': ['Tackling', 'Block Shedding', 'Pursuit', 'Man Coverage', 'Zone Coverage', 'Hit Power', 'Play Rec',
+                     'Change of Direction', 'Hit Power', 'Toughness', 'Jumping', 'Power Move', 'Finesse Move'],
+            'SAM': ['Tackling', 'Block Shedding', 'Pursuit', 'Man Coverage', 'Zone Coverage', 'Hit Power',
+                    'Change of Direction', 'Press', 'Play Rec', 'Toughness', 'Jumping', 'Power Move', 'Finesse Move'],
+            'CB': ['Man Coverage', 'Zone Coverage', 'Press', 'Play Rec', 'Catching', 'Change of Direction', 'Play Rec',
+                   'Spec Catch', 'Catch in Traffic', 'Carrying', 'Jumping', 'Hit Power', 'Tackle', 'Pursuit'],
+            'S': ['Zone Coverage', 'Man Coverage', 'Tackling', 'Pursuit', 'Hit Power', 'Play Rec', 'Block Shedding',
+                  'Hit Power', 'Jumping', 'Toughness', 'Catching', 'Catch in Traffic', 'Carrying', 'Catch in Traffic',
+                  'Spec Catch', 'Press', 'Pursuit'],
+            'K/P': ['Kick Power', 'Kick Accuracy', 'Carrying', 'Short Acc', 'Med Acc', 'Deep Acc', 'Throw on Run',
+                    'Throw Power']
         }
 
+    # Calculates players age based on the players year classification
     def calculate_age(self, class_input):
         clean = class_input.upper().replace("(", "").replace(")", "").replace("-", "")
         base = 21
@@ -104,6 +118,7 @@ class RookieEngine:
             base = 22
         return base + 1 if "RS" in clean else base
 
+    # Mods Players rating based on the round they are projected to be drafted
     def get_round_modifier(self, round_str):
         mapping = {"1st Round": 0.95, "2nd Round": 0.90, "3rd Round": 0.85,
                    "4th Round": 0.80, "5th Round": 0.75, "6th Round": 0.70,
@@ -146,7 +161,6 @@ class RookieEngine:
         tag, luck_mod = self.determine_draft_outcome(raw['proj_round'])
         total_mod = round_decay * luck_mod
 
-        # Physicals (Stickier)
         phys_mod = max(total_mod, 0.90) if tag == "BUST" else max(total_mod, round_decay)
 
         madden = {
@@ -165,14 +179,10 @@ class RookieEngine:
             'awr': min(int(max(int(raw['awr']) * total_mod * 0.65, 50)), 99)
         }
 
-        # Process Dynamic Skills
-        # We loop through the input dictionary for keys starting with "skill_"
         converted_skills = {}
         skill_sum = 0
         skill_count = 0
-
         for k, v in raw['skills'].items():
-            # Apply decay logic to skills
             val = int(int(v) * total_mod * 0.90)
             val = min(val, 99)
             converted_skills[k] = val
@@ -180,11 +190,8 @@ class RookieEngine:
             skill_count += 1
 
         madden['skills'] = converted_skills
-
-        # OVR Calc: Average of (Speed + Awr + Avg(Skills))
         avg_skill = skill_sum / skill_count if skill_count > 0 else 70
         madden['ovr'] = int((madden['speed'] + madden['awr'] + avg_skill) / 3)
-
         return madden
 
 
@@ -216,13 +223,11 @@ class MaddenScoutApp(tk.Tk):
         self.clear_container()
         tk.Label(self.container, text="Madden 26 Scout", font=("Impact", 20), bg="#1e1e1e", fg="white").pack(pady=10)
 
-        # Setup Inputs
         f = tk.Frame(self.container, bg="#1e1e1e");
         f.pack()
         tk.Label(f, text="Draft Year:", bg="#1e1e1e", fg="#ccc").grid(row=0, column=0)
         tk.Entry(f, textvariable=self.draft_year_var, width=8).grid(row=0, column=1, padx=5)
 
-        # Main Form
         grp = tk.LabelFrame(self.container, text=" Prospect Bio ", bg="#1e1e1e", fg="#4cd137",
                             font=("Arial", 10, "bold"))
         grp.pack(fill="x", pady=10, padx=20)
@@ -256,27 +261,26 @@ class MaddenScoutApp(tk.Tk):
             fill="x", padx=20)
 
     def show_stats_screen(self):
-        player_name = self.name_entry.get()
-        if not player_name:
-            return messagebox.showerror("Error", "Please enter a player's name")
+        # 1. SAVE DATA BEFORE DESTRUCTION
+        name_val = self.name_entry.get()
+        if not name_val: return messagebox.showerror("Error", "Name required")
 
-        # ---FIXED: Saving School along with Name ---
-        self.current_scout_name = player_name
-        self.current_scout_school =self.school_entry.get()
+        self.current_scout_name = name_val
+        self.current_scout_school = self.school_entry.get()
 
         pos = self.pos_var.get()
-        # GET DYNAMIC SKILLS LIST
         needed_skills = self.engine.pos_config[pos]
 
-        # CLEAR UI (This destroys name_entry and school_entry)
+        # 2. CLEAR UI
         self.clear_container()
 
-        tk.Label(self.container, text=f"Scouting:{self.current_scout_name} ({pos})", font=("Arial", 14, "bold"), bg="#1e1e1e", fg="white").pack(pady=5)
+        # 3. BUILD NEW UI
+        tk.Label(self.container, text=f"Scouting: {self.current_scout_name} ({pos})", font=("Arial", 14, "bold"),
+                 bg="#1e1e1e", fg="white").pack(pady=5)
 
         scroll_frame = tk.Frame(self.container, bg="#1e1e1e")
         scroll_frame.pack(fill="both", expand=True)
 
-        # 1. Base Stats
         tk.Label(scroll_frame, text="-- Athletic Profile --", bg="#1e1e1e", fg="#ccc").pack(pady=5)
         base_frame = tk.Frame(scroll_frame, bg="#1e1e1e");
         base_frame.pack()
@@ -288,7 +292,6 @@ class MaddenScoutApp(tk.Tk):
             e.grid(row=i, column=1)
             self.base_entries[s] = e
 
-        # 2. Dynamic Skills (Generated Loop)
         tk.Label(scroll_frame, text="-- Technical Skills --", bg="#1e1e1e", fg="#569cd6").pack(pady=10)
         skill_frame = tk.Frame(scroll_frame, bg="#1e1e1e");
         skill_frame.pack()
@@ -302,13 +305,9 @@ class MaddenScoutApp(tk.Tk):
             e.grid(row=i, column=1)
             self.skill_entries[skill_name] = e
 
-        # Buttons
         b = tk.Frame(self.container, bg="#1e1e1e");
         b.pack(pady=10)
         tk.Button(b, text="Back", command=self.show_setup_screen).pack(side="left", padx=10)
-        # We need to pass the captured name to the processor, but process_player reads entries.
-        # Since we are essentially in a wizard flow, we can just store the name in 'self'
-        self.current_scout_name = player_name
         tk.Button(b, text="Generate Prospect", command=self.process_player, bg="#28a745", fg="white").pack(side="left")
 
     def show_roster_screen(self):
@@ -320,10 +319,8 @@ class MaddenScoutApp(tk.Tk):
         tk.Label(h, text=f"{year} Draft Board", font=("Arial", 16), bg="#1e1e1e", fg="white").pack(side="left", padx=10)
         tk.Button(h, text="Back", command=self.show_setup_screen).pack(side="right", padx=10)
 
-        # Treeview (Summary)
         cols = ("Name", "Pos", "Round", "Tag", "OVR")
         tree = ttk.Treeview(self.container, columns=cols, show="headings", height=15)
-
         tree.column("Name", width=140);
         tree.heading("Name", text="Name")
         tree.column("Pos", width=50);
@@ -336,31 +333,23 @@ class MaddenScoutApp(tk.Tk):
         tree.heading("OVR", text="OVR")
         tree.pack(fill="both", expand=True)
 
-        # Insert Data (Handle JSON parsing for tooltip later)
-        self.roster_data = {}  # map iid to full row data
+        self.roster_data = {}
         for r in self.db.get_class(year):
-            # DB: id(0), year(1), name(2), pos(3), school(4), class(5), age(6), proj(7), tag(8), dev(9), ovr(10), spd(11)... skills(15)
             iid = tree.insert("", "end", values=(r[2], r[3], r[7], r[8], r[10]))
             self.roster_data[iid] = r
 
-        # INSPECT FEATURE (Double Click)
         def on_double_click(event):
             item = tree.selection()[0]
             data = self.roster_data[item]
+            skills = json.loads(data[15])
 
-            # Parse Skills JSON
-            skills = json.loads(data[15])  # Column 15 is skills_json
-
-            # Format Popup
             info = f"NAME: {data[2]} ({data[3]})\n"
             info += f"School: {data[4]} | Age: {data[6]}\n"
             info += f"Dev Trait: {data[9]} | Status: {data[8]}\n"
             info += "-" * 30 + "\n"
             info += f"Speed: {data[11]}  Accel: {data[12]}  Str: {data[13]}  Awr: {data[14]}\n"
             info += "-" * 30 + "\nSKILLS:\n"
-            for k, v in skills.items():
-                info += f"{k}: {v}\n"
-
+            for k, v in skills.items(): info += f"{k}: {v}\n"
             messagebox.showinfo("Scouting Report", info)
 
         tree.bind("<Double-1>", on_double_click)
@@ -376,12 +365,11 @@ class MaddenScoutApp(tk.Tk):
 
     def process_player(self):
         try:
-            # 1. Gather Base
             raw = {
                 'draft_year': self.draft_year_var.get(),
-                'name': self.current_scout_name,  # <--- UPDATED: Use the saved name variable
+                'name': self.current_scout_name,
                 'pos': self.pos_var.get(),
-                'school': self.current_scout_school, # NOTE: This might also need saving if it was destroyed!
+                'school': self.current_scout_school,
                 'class': self.class_var.get(),
                 'proj_round': self.round_var.get(),
                 'speed': self.base_entries['Speed'].get(),
@@ -390,14 +378,11 @@ class MaddenScoutApp(tk.Tk):
                 'awr': self.base_entries['Awareness'].get(),
                 'skills': {}
             }
-            # 2. Gather Dynamic Skills
             for skill_name, entry_widget in self.skill_entries.items():
                 raw['skills'][skill_name] = entry_widget.get()
 
-            # 3. Convert & Save
             final = self.engine.convert_stats(raw)
             self.db.save_player(final)
-
             messagebox.showinfo("Success",
                                 f"Drafted {final['name']}\nOVR: {final['ovr']}\nOutcome: {final['draft_grade_tag']}")
             self.show_setup_screen()
