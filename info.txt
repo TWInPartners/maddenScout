@@ -1,0 +1,2 @@
+app that allows users to input EA College 26 players to be Converted to Madden 26 Rookies
+app will randomly assign development trait to each player to maximize realisum in the draft class.
