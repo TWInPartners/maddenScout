@@ -4,15 +4,7 @@
     <option name="autoReloadType" value="SELECTIVE" />
   </component>
   <component name="ChangeListManager">
-    <list default="true" id="6a883408-d8e5-4d22-99e3-df61339e1249" name="Changes" comment="">
-      <change afterPath="$PROJECT_DIR$/.idea/Madden Draft Class Converter.iml" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/.idea/inspectionProfiles/profiles_settings.xml" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/.idea/modules.xml" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/.idea/vcs.xml" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/info.txt" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/main.py" afterDir="false" />
-    </list>
+    <list default="true" id="6a883408-d8e5-4d22-99e3-df61339e1249" name="Changes" comment="Init Commit; Current bug when attempting to process the player." />
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
     <option name="HIGHLIGHT_NON_ACTIVE_CHANGELIST" value="false" />
@@ -62,6 +54,19 @@
       <option name="presentableId" value="Default" />
       <updated>1767073466943</updated>
     </task>
+    <task id="LOCAL-00001" summary="Init Commit; Current bug when attempting to process the player.">
+      <option name="closed" value="true" />
+      <created>1767096961792</created>
+      <option name="number" value="00001" />
+      <option name="presentableId" value="LOCAL-00001" />
+      <option name="project" value="LOCAL" />
+      <updated>1767096961792</updated>
+    </task>
+    <option name="localTasksCounter" value="2" />
     <servers />
+  </component>
+  <component name="VcsManagerConfiguration">
+    <MESSAGE value="Init Commit; Current bug when attempting to process the player." />
+    <option name="LAST_COMMIT_MESSAGE" value="Init Commit; Current bug when attempting to process the player." />
   </component>
 </project>
