@@ -4,7 +4,7 @@
     <option name="autoReloadType" value="SELECTIVE" />
   </component>
   <component name="ChangeListManager">
-    <list default="true" id="6a883408-d8e5-4d22-99e3-df61339e1249" name="Changes" comment="Added Features such as Toolbar, Creation Mode, School Logo's. Also added player details and correctly allow user to input rating from College Football 26.">
+    <list default="true" id="6a883408-d8e5-4d22-99e3-df61339e1249" name="Changes" comment="Current bug when attempting to process the player.">
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/main.py" beforeDir="false" afterPath="$PROJECT_DIR$/main.py" afterDir="false" />
     </list>
@@ -16,7 +16,7 @@
   <component name="Git.Settings">
     <option name="RECENT_BRANCH_BY_REPOSITORY">
       <map>
-        <entry key="$PROJECT_DIR$" value="Feature-addition" />
+        <entry key="$PROJECT_DIR$" value="master" />
       </map>
     </option>
     <option name="RECENT_GIT_ROOT_PATH" value="$PROJECT_DIR$" />
@@ -41,17 +41,16 @@
     <option name="hideEmptyMiddlePackages" value="true" />
     <option name="showLibraryContents" value="true" />
   </component>
-  <component name="PropertiesComponent"><![CDATA[{
-  "keyToString": {
-    "ModuleVcsDetector.initialDetectionPerformed": "true",
-    "Python.main.executor": "Run",
-    "RunOnceActivity.ShowReadmeOnStart": "true",
-    "RunOnceActivity.TerminalTabsStorage.copyFrom.TerminalArrangementManager.252": "true",
-    "RunOnceActivity.git.unshallow": "true",
-    "git-widget-placeholder": "master",
-    "last_opened_file_path": "C:/Users/Admin/PycharmProjects/PythonProject/Madden Draft Class Converter"
+  <component name="PropertiesComponent">{
+  &quot;keyToString&quot;: {
+    &quot;ModuleVcsDetector.initialDetectionPerformed&quot;: &quot;true&quot;,
+    &quot;Python.main.executor&quot;: &quot;Run&quot;,
+    &quot;RunOnceActivity.ShowReadmeOnStart&quot;: &quot;true&quot;,
+    &quot;RunOnceActivity.git.unshallow&quot;: &quot;true&quot;,
+    &quot;git-widget-placeholder&quot;: &quot;Bug-Fix&quot;,
+    &quot;last_opened_file_path&quot;: &quot;C:/Users/Admin/PycharmProjects/PythonProject/Madden Draft Class Converter&quot;
   }
-}]]></component>
+}</component>
   <component name="RecentsManager">
     <key name="CopyFile.RECENT_KEYS">
       <recent name="C:\Users\Admin\PycharmProjects\PythonProject\Madden Draft Class Converter" />
@@ -99,15 +98,7 @@
       <option name="project" value="LOCAL" />
       <updated>1767097566691</updated>
     </task>
-    <task id="LOCAL-00004" summary="Added Features such as Toolbar, Creation Mode, School Logo's. Also added player details and correctly allow user to input rating from College Football 26.">
-      <option name="closed" value="true" />
-      <created>1767109857100</created>
-      <option name="number" value="00004" />
-      <option name="presentableId" value="LOCAL-00004" />
-      <option name="project" value="LOCAL" />
-      <updated>1767109857100</updated>
-    </task>
-    <option name="localTasksCounter" value="5" />
+    <option name="localTasksCounter" value="4" />
     <servers />
   </component>
   <component name="Vcs.Log.Tabs.Properties">
@@ -124,7 +115,6 @@
   <component name="VcsManagerConfiguration">
     <MESSAGE value="Init Commit; Current bug when attempting to process the player." />
     <MESSAGE value="Current bug when attempting to process the player." />
-    <MESSAGE value="Added Features such as Toolbar, Creation Mode, School Logo's. Also added player details and correctly allow user to input rating from College Football 26." />
-    <option name="LAST_COMMIT_MESSAGE" value="Added Features such as Toolbar, Creation Mode, School Logo's. Also added player details and correctly allow user to input rating from College Football 26." />
+    <option name="LAST_COMMIT_MESSAGE" value="Current bug when attempting to process the player." />
   </component>
 </project>
