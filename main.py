@@ -8,6 +8,9 @@ import os
 import threading
 import io
 import re
+import shutil
+import uuid
+import traceback
 
 # --- NEW IMPORTS FOR LOGOS ---
 try:
@@ -17,189 +20,82 @@ try:
     HAS_IMG_LIBS = True
 except ImportError:
     HAS_IMG_LIBS = False
-    print("WARNING: 'requests' or 'pillow' library not found. Logos will be disabled.")
+    print("WARNING: 'requests' or 'pillow' library not found. Logos/Images will be disabled.")
     print("Run: pip install requests pillow")
 
+# --- 0. Global Data Mappings
 
-# --- 1. DATABASE MANAGER ---
-class DraftClassDB:
-    # Using v16 for Agility/Stamina support
-    def __init__(self, db_name="madden_draft_v16.db"):
-        self.db_name = db_name
-        self.conn = sqlite3.connect(db_name)
-        self.cursor = self.conn.cursor()
-        self.create_tables()
+# Maps CSV abbreviations to Internal Database/Engine Names
+CSV_MAP = {
+    # Physicals
+    'spd': 'speed', 'acc': 'acceleration', 'agi': 'agility',
+    'str': 'strength', 'stm': 'stamina', 'sta': 'stamina',
+    'inj': 'injury', 'awr': 'awareness',
 
-    def create_tables(self):
-        self.cursor.execute("""
-            CREATE TABLE IF NOT EXISTS rookies (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                draft_year INTEGER,
-                name TEXT,
-                position TEXT,
-                school TEXT,
-                class_year TEXT, 
-                age INTEGER,
-                height TEXT,
-                weight INTEGER,
-                jersey_num INTEGER,
-                race TEXT, 
-                appearance_notes TEXT,
-                equipment_notes TEXT,
-                projected_round TEXT,
-                draft_grade_tag TEXT,
-                dev_trait TEXT,
-                ovr_rating INTEGER,
-                speed INTEGER,
-                acceleration INTEGER,
-                agility INTEGER,
-                strength INTEGER,
-                stamina INTEGER,
-                awareness INTEGER,
-                injury INTEGER,
-                skills_json TEXT,
-                is_created INTEGER DEFAULT 0,
-                logo_path TEXT 
-            )
-        """)
-        self.conn.commit()
+    # Passing
+    'thp': 'Throw Power', 'sac': 'Short Acc', 'mac': 'Med Acc', 'dac': 'Deep Acc',
+    'run': 'Throw on Run', 'pac': 'Play Action', 'tup': 'Throw Under Pressure', 'bsk': 'Break Sack',
 
-    def save_player(self, data):
-        skills_str = json.dumps(data['skills'])
-        self.cursor.execute("""
-            INSERT INTO rookies (draft_year, name, position, school, class_year, age, 
-                               height, weight, jersey_num, race, appearance_notes, equipment_notes,
-                               projected_round, draft_grade_tag, dev_trait, ovr_rating, 
-                               speed, acceleration, agility, strength, stamina, awareness, injury, skills_json, is_created, logo_path)
-            VALUES (:draft_year, :name, :pos, :school, :class, :age, 
-                    :height, :weight, :jersey_num, :race, :app_notes, :equip_notes,
-                    :projected_round, :draft_grade_tag, :dev_trait, :ovr, 
-                    :speed, :accel, :agi, :str, :stam, :awr, :inj, :skills_json, 0, :logo)
-        """, {**data, 'skills_json': skills_str})
-        self.conn.commit()
+    # Ball Carrier
+    'car': 'Carrying', 'bcv': 'BC Vision', 'elu': 'Elusiveness',
+    'btk': 'Break Tackle', 'trk': 'Trucking', 'sfa': 'Stiff Arm',
+    'jkm': 'Juke Move', 'spm': 'Spin Move', 'ret': 'Kick Return',
 
-    def update_player(self, player_id, data):
-        skills_str = json.dumps(data['skills'])
-        self.cursor.execute("""
-            UPDATE rookies SET 
-                name = :name, school = :school, height = :height, weight = :weight,
-                jersey_num = :jersey_num, race = :race, appearance_notes = :app_notes, equipment_notes = :equip_notes,
-                ovr_rating = :ovr, speed = :speed, acceleration = :accel, agility = :agi, 
-                strength = :str, stamina = :stam, awareness = :awr, injury = :inj, 
-                skills_json = :skills_json, logo_path = :logo
-            WHERE id = :id
-        """, {**data, 'skills_json': skills_str, 'id': player_id})
-        self.conn.commit()
+    # Receiving
+    'cth': 'Catching', 'cit': 'Catch in Traffic', 'spc': 'Spec Catch',
+    'rls': 'Release', 'jmp': 'Jumping',
+    'srr': 'Short Route', 'mrr': 'Med Route', 'drr': 'Deep Route', 'rte': 'Route Running',
 
-    def toggle_created_status(self, player_id, current_status):
-        new_status = 0 if current_status == 1 else 1
-        self.cursor.execute("UPDATE rookies SET is_created = ? WHERE id = ?", (new_status, player_id))
-        self.conn.commit()
-        return new_status
+    # Blocking
+    'rbk': 'Run Block', 'rbp': 'Run Block Power', 'rbf': 'Run Block Finesse',
+    'pbk': 'Pass Block', 'pbp': 'Pass Block Power', 'pbf': 'Pass Block Finesse',
+    'ibl': 'Impact Block', 'lbk': 'Lead Block',
 
-    def get_class(self, year):
-        try:
-            year_int = int(year)
-        except:
-            return []
-        self.cursor.execute("SELECT * FROM rookies WHERE draft_year = ? ORDER BY ovr_rating DESC", (year_int,))
-        return self.cursor.fetchall()
+    # Defense
+    'tak': 'Tackling', 'pow': 'Hit Power', 'pmv': 'Power Move', 'fmv': 'Finesse Move',
+    'bsh': 'Block Shedding', 'pur': 'Pursuit', 'prc': 'Play Rec',
+    'mcv': 'Man Coverage', 'zcv': 'Zone Coverage', 'prs': 'Press',
+    'tgh': 'Toughness',
 
-    def get_player_by_id(self, pid):
-        self.cursor.execute("SELECT * FROM rookies WHERE id = ?", (pid,))
-        return self.cursor.fetchone()
+    # Kicking
+    'kpw': 'Kick Power', 'kac': 'Kick Accuracy'
+}
 
-    def delete_player(self, player_id):
-        self.cursor.execute("DELETE FROM rookies WHERE id = ?", (player_id,))
-        self.conn.commit()
-
-    def get_dashboard_stats(self, year):
-        try:
-            year_int = int(year)
-        except:
-            return {"total": 0, "avg_ovr": 0, "pos_counts": [], "race_counts": []}
-
-        self.cursor.execute("SELECT COUNT(*), AVG(ovr_rating) FROM rookies WHERE draft_year = ?", (year_int,))
-        row = self.cursor.fetchone()
-        total = row[0] if row else 0
-        avg_ovr = row[1] if row and row[1] else 0
-
-        self.cursor.execute("SELECT position, COUNT(*) FROM rookies WHERE draft_year = ? GROUP BY position",
-                            (year_int,))
-        pos_counts = self.cursor.fetchall()
-
-        self.cursor.execute("SELECT race, COUNT(*) FROM rookies WHERE draft_year = ? GROUP BY race", (year_int,))
-        race_counts = self.cursor.fetchall()
-
-        return {"total": total, "avg_ovr": round(avg_ovr, 1), "pos_counts": pos_counts, "race_counts": race_counts}
-
-    def export_to_csv(self, year, filename):
-        data = self.get_class(year)
-        with open(filename, 'w', newline='') as f:
-            writer = csv.writer(f)
-            writer.writerow(
-                ["ID", "Year", "Name", "Pos", "School", "Class", "Age", "Ht", "Wt", "Jsy", "Race", "App", "Equip",
-                 "Round", "Tag", "Dev", "OVR", "Spd", "Acc", "Agi", "Str", "Stam", "Awr", "Inj", "Skills", "Created",
-                 "Logo"])
-            writer.writerows(data)
-
-    def import_from_csv(self, filename):
-        with open(filename, 'r') as f:
-            reader = csv.reader(f)
-            next(reader)
-            count = 0
-            for row in reader:
-                try:
-                    if len(row) < 5: continue
-
-                    # Check for existence using key fields
-                    self.cursor.execute("SELECT id FROM rookies WHERE draft_year=? AND name=? AND position=?",
-                                        (int(row[1]), row[2], row[3]))
-                    if self.cursor.fetchone(): continue  # Skip duplicates
-
-                    is_created = int(row[25]) if len(row) > 25 else 0
-                    logo_path = row[26] if len(row) > 26 else ""
-
-                    self.cursor.execute("""
-                        INSERT INTO rookies (draft_year, name, position, school, class_year, age, 
-                                           height, weight, jersey_num, race, appearance_notes, equipment_notes,
-                                           projected_round, draft_grade_tag, dev_trait, ovr_rating, 
-                                           speed, acceleration, agility, strength, stamina, awareness, injury, skills_json, is_created, logo_path)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """, (
-                        int(row[1]), row[2], row[3], row[4], row[5], int(row[6]),
-                        row[7], int(row[8]), int(row[9]), row[10], row[11], row[12],
-                        row[13], row[14], row[15], int(row[16]), int(row[17]),
-                        int(row[18]), int(row[19]), int(row[20]), int(row[21]), int(row[22]), int(row[23]), row[24],
-                        is_created, logo_path
-                    ))
-                    count += 1
-                except Exception as e:
-                    print(f"Skipping row: {e}")
-            self.conn.commit()
-            return count
-
-    def close(self):
-        self.conn.close()
+SCHOOL_MAP = {
+    "osu": "Ohio State", "mich": "Michigan", "bama": "Alabama", "ala": "Alabama",
+    "fsu": "Florida State", "usc": "USC", "lsu": "LSU", "unc": "North Carolina",
+    "psu": "Penn State", "msu": "Michigan State", "okla": "Oklahoma", "ou": "Oklahoma",
+    "tex": "Texas", "ut": "Texas", "a&m": "Texas A&M", "nd": "Notre Dame",
+    "uga": "Georgia", "wash": "Washington", "ore": "Oregon", "mia": "Miami",
+    "fl": "Florida", "fla": "Florida", "tenn": "Tennessee", "uk": "Kentucky",
+    "aub": "Auburn", "clem": "Clemson", "vt": "Virginia Tech", "uva": "Virginia",
+    "nc state": "North Carolina State", "az": "Arizona", "asu": "Arizona State",
+    "miss st": "Mississippi State", "ole miss": "Ole Miss", "smu": "SMU", "tcu": "TCU"
+}
 
 
-# --- 2. LOGIC ENGINE ---
+def normalize_school(raw_name):
+    if not raw_name: return "N/A"
+    clean = raw_name.lower().strip().replace(".", "").replace("_", " ")
+    return SCHOOL_MAP.get(clean, raw_name.title())
+
+
+# --- 1. LOGIC ENGINE (Moved Up for Import Usage) ---
 class RookieEngine:
     def __init__(self):
         self.pos_config = {
             'QB': ['Throw Power', 'Short Acc', 'Med Acc', 'Deep Acc', 'Throw on Run', 'Play Action',
                    'Throw Under Pressure', 'Carrying', 'Break Sack', 'Change of Direction', 'Juke Move', 'Spin Move'],
             'HB': ['Carrying', 'BC Vision', 'Break Tackle', 'Change of Direction', 'Juke Move', 'Spin Move',
-                   'Stiff Arm', 'Trucking', 'Catching', 'Kick Return', 'Change of Direction', 'Juke Move', 'Spin Move',
-                   'Break Tackle', 'Carrying', 'Catching', 'Catch in Traffic', 'Jumping', 'Stiff Arm', 'Trucking',
-                   'Short Route', 'Med Route', 'Deep Route', 'Ball Carrier Vision', 'Pass Block', 'Release'],
+                   'Stiff Arm', 'Trucking', 'Catching', 'Kick Return', 'Catch in Traffic', 'Jumping',
+                   'Short Route', 'Med Route', 'Deep Route', 'Pass Block', 'Release'],
             'WR': ['Catching', 'Catch in Traffic', 'Spec Catch', 'Short Route', 'Med Route', 'Deep Route',
                    'Kick Return', 'Carrying', 'Release', 'Change of Direction', 'Juke Move', 'Spin Move',
                    'Break Tackle', 'Jumping', 'BC Vision'],
             'TE': ['Catching', 'Catch in Traffic', 'Spec Catch', 'Carrying', 'Run Block', 'Run Block Power',
                    'Run Block Finesse', 'Pass Block', 'Pass Block Power', 'Pass Block Finesse', 'Short Route',
                    'Med Route', 'Deep Route', 'Release', 'BC Vision', 'Lead Block', 'Break Tackle', 'Trucking',
-                   'Break Tackle', 'Stiff Arm', 'Impact Blocking', 'Change of Direction'],
+                   'Stiff Arm', 'Impact Blocking', 'Change of Direction'],
             'OT': ['Run Block', 'Run Block Power', 'Run Block Finesse', 'Pass Block', 'Pass Block Power',
                    'Pass Block Finesse', 'Impact Block', 'Change of Direction', 'Lead Block', 'Toughness'],
             'G': ['Run Block', 'Run Block Power', 'Run Block Finesse', 'Pass Block', 'Pass Block Power',
@@ -207,22 +103,35 @@ class RookieEngine:
             'C': ['Run Block', 'Run Block Power', 'Run Block Finesse', 'Pass Block', 'Pass Block Power',
                   'Pass Block Finesse', 'Impact Block', 'Change of Direction', 'Lead Block', 'Toughness'],
             'DT': ['Block Shedding', 'Power Move', 'Finesse Move', 'Tackling', 'Pursuit', 'Hit Power', 'Toughness',
-                   'Play Rec'],
-            'REDG': ['Block Shedding', 'Power Move', 'Finesse Move', 'Tackling', 'Pursuit', 'Hit Power', 'Toughness',
-                     'Play Rec'],
-            'LEDG': ['Block Shedding', 'Power Move', 'Finesse Move', 'Tackling', 'Pursuit', 'Hit Power', 'Toughness',
-                     'Play Rec'],
+                   'Play Rec', 'Impact Block'],
+            'DE': ['Block Shedding', 'Power Move', 'Finesse Move', 'Tackling', 'Pursuit', 'Hit Power', 'Toughness',
+                   'Play Rec', 'Impact Block'],
+            'LE': ['Block Shedding', 'Power Move', 'Finesse Move', 'Tackling', 'Pursuit', 'Hit Power', 'Toughness',
+                   'Play Rec', 'Impact Block'],
+            'RE': ['Block Shedding', 'Power Move', 'Finesse Move', 'Tackling', 'Pursuit', 'Hit Power', 'Toughness',
+                   'Play Rec', 'Impact Block'],
+            'OLB': ['Tackling', 'Block Shedding', 'Pursuit', 'Man Coverage', 'Zone Coverage', 'Hit Power',
+                    'Change of Direction', 'Press', 'Play Rec', 'Toughness', 'Jumping', 'Power Move', 'Finesse Move'],
+            'MLB': ['Tackling', 'Block Shedding', 'Pursuit', 'Man Coverage', 'Zone Coverage', 'Hit Power', 'Play Rec',
+                    'Change of Direction', 'Toughness', 'Jumping', 'Power Move', 'Finesse Move'],
             'WILL': ['Tackling', 'Block Shedding', 'Pursuit', 'Man Coverage', 'Zone Coverage', 'Hit Power',
                      'Change of Direction', 'Press', 'Play Rec', 'Toughness', 'Jumping', 'Power Move', 'Finesse Move'],
             'MIKE': ['Tackling', 'Block Shedding', 'Pursuit', 'Man Coverage', 'Zone Coverage', 'Hit Power', 'Play Rec',
-                     'Change of Direction', 'Hit Power', 'Toughness', 'Jumping', 'Power Move', 'Finesse Move'],
+                     'Change of Direction', 'Toughness', 'Jumping', 'Power Move', 'Finesse Move'],
             'SAM': ['Tackling', 'Block Shedding', 'Pursuit', 'Man Coverage', 'Zone Coverage', 'Hit Power',
                     'Change of Direction', 'Press', 'Play Rec', 'Toughness', 'Jumping', 'Power Move', 'Finesse Move'],
-            'CB': ['Man Coverage', 'Zone Coverage', 'Press', 'Play Rec', 'Catching', 'Change of Direction', 'Play Rec',
-                   'Spec Catch', 'Catch in Traffic', 'Carrying', 'Jumping', 'Hit Power', 'Tackle', 'Pursuit'],
+            'CB': ['Man Coverage', 'Zone Coverage', 'Press', 'Play Rec', 'Catching', 'Change of Direction',
+                   'Spec Catch', 'Catch in Traffic', 'Carrying', 'Jumping', 'Hit Power', 'Tackling', 'Pursuit'],
             'S': ['Zone Coverage', 'Man Coverage', 'Tackling', 'Pursuit', 'Hit Power', 'Play Rec', 'Block Shedding',
-                  'Hit Power', 'Jumping', 'Toughness', 'Catching', 'Catch in Traffic', 'Carrying', 'Catch in Traffic',
-                  'Spec Catch', 'Press', 'Pursuit'],
+                  'Jumping', 'Toughness', 'Catching', 'Catch in Traffic', 'Carrying', 'Spec Catch', 'Press'],
+            'FS': ['Zone Coverage', 'Man Coverage', 'Tackling', 'Pursuit', 'Hit Power', 'Play Rec', 'Block Shedding',
+                   'Jumping', 'Toughness', 'Catching', 'Catch in Traffic', 'Carrying', 'Spec Catch', 'Press'],
+            'SS': ['Zone Coverage', 'Man Coverage', 'Tackling', 'Pursuit', 'Hit Power', 'Play Rec', 'Block Shedding',
+                   'Jumping', 'Toughness', 'Catching', 'Catch in Traffic', 'Carrying', 'Spec Catch', 'Press'],
+            'K': ['Kick Power', 'Kick Accuracy', 'Carrying', 'Short Acc', 'Med Acc', 'Deep Acc', 'Throw on Run',
+                  'Throw Power'],
+            'P': ['Kick Power', 'Kick Accuracy', 'Carrying', 'Short Acc', 'Med Acc', 'Deep Acc', 'Throw on Run',
+                  'Throw Power'],
             'K/P': ['Kick Power', 'Kick Accuracy', 'Carrying', 'Short Acc', 'Med Acc', 'Deep Acc', 'Throw on Run',
                     'Throw Power']
         }
@@ -284,20 +193,34 @@ class RookieEngine:
             val = int(raw_val)
         except:
             val = 70
-
         nfl_val = val * 0.96
         if val > 95: nfl_val = val * 0.98
         variance = random.randint(-2, 2)
         nfl_val += variance
-
         if outcome_tag == "BUST":
             nfl_val -= 2
         elif outcome_tag in ["GEM", "GENERATIONAL"]:
             nfl_val += 1
-
         return min(int(nfl_val), 99)
 
-    def convert_stats(self, raw):
+    def calculate_ovr_from_stats(self, speed, awr, skills, dev_trait):
+        """Strict OVR Calculation: Peak 80"""
+        avg_skill = sum(skills.values()) / len(skills) if skills else 70
+        base_calc = (speed * 0.3) + (awr * 0.2) + (avg_skill * 0.5)
+
+        # Apply Squish Factor (Shift down to make 80 the peak)
+        adjusted_ovr = base_calc - 12
+
+        # Hard Caps
+        limit = 74
+        if "Star" in dev_trait: limit = 76
+        if "Superstar" in dev_trait: limit = 78
+        if "X-Factor" in dev_trait: limit = 80
+
+        final_ovr = min(int(adjusted_ovr), limit)
+        return max(50, final_ovr)
+
+    def convert_stats(self, raw, existing_dev=None):
         round_decay = self.get_round_modifier(raw['proj_round'])
         tag, luck_mod = self.determine_draft_outcome(raw['proj_round'])
         skill_mod = round_decay * luck_mod
@@ -312,7 +235,7 @@ class RookieEngine:
         except:
             user_inj_input = 85
         try:
-            p_str = int(raw['str'])
+            p_str = int(raw.get['str', 70])
         except:
             p_str = 70
 
@@ -350,6 +273,22 @@ class RookieEngine:
         if raw.get('is_locs'): app_list.append("Locs")
         if raw.get('is_beard'): app_list.append("Beard")
 
+        if existing_dev:
+            final_dev = existing_dev
+        else:
+            final_dev = self.generate_dev_trait(tag)
+
+        skill_dict = {}
+        for k, v in raw['skills'].items():
+            val = min(int(int(v) * skill_mod * 0.90), 99)
+            skill_dict[k] = val
+
+        raw_speed = self.convert_physical(raw.get('speed', 70), tag)
+        raw_awr = min(int(max(int(raw.get('awr', 60)) * skill_mod * 0.65, 50)), 99)
+        raw_acc = self.convert_physical(raw.get('accel', 70), tag)
+
+        final_ovr = self.calculate_ovr_from_stats(raw_speed, raw_awr, skill_dict, final_dev)
+
         madden = {
             'draft_year': raw['draft_year'],
             'name': raw['name'],
@@ -364,26 +303,392 @@ class RookieEngine:
             'app_notes': ", ".join(app_list),
             'equip_notes': raw['equip'],
             'logo': raw.get('logo', ''),
+            'portrait': raw.get('portrait', ''),
             'projected_round': raw['proj_round'],
             'draft_grade_tag': tag,
-            'dev_trait': self.generate_dev_trait(tag),
-            'speed': self.convert_physical(raw['speed'], tag),
-            'accel': self.convert_physical(raw['accel'], tag),
+            'dev_trait': final_dev,
+            'speed': raw_speed,
+            'accel': raw_acc,
             'agi': self.convert_physical(raw.get('agi', 80), tag),
             'str': self.convert_physical(p_str, tag),
             'stam': self.convert_physical(raw.get('stam', 80), tag),
-            'awr': min(int(max(int(raw['awr']) * skill_mod * 0.65, 50)), 99),
-            'inj': final_inj
+            'awr': raw_awr,
+            'inj': final_inj,
+            'ovr': final_ovr,
+            'skills': skill_dict
+        }
+        return madden
+
+
+# --- 2. DATABASE MANAGER ---
+class DraftClassDB:
+    def __init__(self, db_name="madden_draft_v17.db"):
+        self.db_name = db_name
+        self.conn = sqlite3.connect(db_name)
+        self.cursor = self.conn.cursor()
+        self.create_tables()
+        self.check_schema_update()
+
+    def create_tables(self):
+        self.cursor.execute("""
+            CREATE TABLE IF NOT EXISTS rookies (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                draft_year INTEGER,
+                name TEXT,
+                position TEXT,
+                school TEXT,
+                class_year TEXT, 
+                age INTEGER,
+                height TEXT,
+                weight INTEGER,
+                jersey_num INTEGER,
+                race TEXT, 
+                appearance_notes TEXT,
+                equipment_notes TEXT,
+                projected_round TEXT,
+                draft_grade_tag TEXT,
+                dev_trait TEXT,
+                ovr_rating INTEGER,
+                speed INTEGER,
+                acceleration INTEGER,
+                agility INTEGER,
+                strength INTEGER,
+                stamina INTEGER,
+                awareness INTEGER,
+                injury INTEGER,
+                skills_json TEXT,
+                is_created INTEGER DEFAULT 0,
+                logo_path TEXT,
+                portrait_path TEXT, 
+                raw_inputs TEXT
+            )
+        """)
+        self.conn.commit()
+
+    def check_schema_update(self):
+        try:
+            self.cursor.execute("SELECT portrait_path FROM rookies LIMIT 1")
+        except sqlite3.OperationalError:
+            print("Upgrading Database Schema...")
+            self.cursor.execute("ALTER TABLE rookies ADD COLUMN portrait_path TEXT DEFAULT ''")
+            self.conn.commit()
+
+    def save_player(self, data):
+        skills_str = json.dumps(data['skills'])
+        raw_str = json.dumps(data.get('raw_data', {}))
+        p_path = data.get('portrait', '')
+
+        self.cursor.execute("""
+            INSERT INTO rookies (draft_year, name, position, school, class_year, age, 
+                               height, weight, jersey_num, race, appearance_notes, equipment_notes,
+                               projected_round, draft_grade_tag, dev_trait, ovr_rating, 
+                               speed, acceleration, agility, strength, stamina, awareness, injury, skills_json, is_created, logo_path, portrait_path, raw_inputs)
+            VALUES (:draft_year, :name, :pos, :school, :class, :age, 
+                    :height, :weight, :jersey_num, :race, :app_notes, :equip_notes,
+                    :projected_round, :draft_grade_tag, :dev_trait, :ovr, 
+                    :speed, :accel, :agi, :str, :stam, :awr, :inj, :skills_json, 0, :logo, :portrait, :raw)
+        """, {**data, 'skills_json': skills_str, 'raw': raw_str, 'portrait': p_path})
+        self.conn.commit()
+
+    def update_player(self, player_id, data):
+        skills_str = json.dumps(data['skills'])
+        raw_str = json.dumps(data.get('raw_data', {}))
+        p_path = data.get('portrait', '')
+
+        self.cursor.execute("""
+            UPDATE rookies SET 
+                name = :name, school = :school, height = :height, weight = :weight,
+                jersey_num = :jersey_num, race = :race, appearance_notes = :app_notes, equipment_notes = :equip_notes,
+                ovr_rating = :ovr, speed = :speed, acceleration = :accel, agility = :agi, 
+                strength = :str, stamina = :stam, awareness = :awr, injury = :inj, 
+                skills_json = :skills_json, logo_path = :logo, portrait_path = :portrait,
+                dev_trait = :dev_trait
+            WHERE id = :id
+        """, {**data, 'skills_json': skills_str, 'raw': raw_str, 'portrait': p_path, 'id': player_id})
+        self.conn.commit()
+
+    def toggle_created_status(self, player_id, current_status):
+        new_status = 0 if current_status == 1 else 1
+        self.cursor.execute("UPDATE rookies SET is_created = ? WHERE id = ?", (new_status, player_id))
+        self.conn.commit()
+        return new_status
+
+    def get_class(self, year):
+        try:
+            year_int = int(year)
+        except:
+            return []
+        self.cursor.execute("SELECT * FROM rookies WHERE draft_year = ? ORDER BY ovr_rating DESC", (year_int,))
+        return self.cursor.fetchall()
+
+    def get_player_by_id(self, pid):
+        self.cursor.execute("SELECT * FROM rookies WHERE id = ?", (pid,))
+        return self.cursor.fetchone()
+
+    def delete_player(self, player_id):
+        self.cursor.execute("DELETE FROM rookies WHERE id = ?", (player_id,))
+        self.conn.commit()
+
+    def get_dashboard_stats(self, year):
+        try:
+            year_int = int(year)
+        except:
+            return {"total": 0, "avg_ovr": 0, "pos_counts": [], "race_counts": []}
+        self.cursor.execute("SELECT COUNT(*), AVG(ovr_rating) FROM rookies WHERE draft_year = ?", (year_int,))
+        row = self.cursor.fetchone()
+        total = row[0] if row else 0
+        avg_ovr = row[1] if row and row[1] else 0
+        self.cursor.execute("SELECT position, COUNT(*) FROM rookies WHERE draft_year = ? GROUP BY position",
+                            (year_int,))
+        pos_counts = self.cursor.fetchall()
+        self.cursor.execute("SELECT race, COUNT(*) FROM rookies WHERE draft_year = ? GROUP BY race", (year_int,))
+        race_counts = self.cursor.fetchall()
+        return {"total": total, "avg_ovr": round(avg_ovr, 1), "pos_counts": pos_counts, "race_counts": race_counts}
+
+    def export_to_csv(self, year, filename):
+        data = self.get_class(year)
+        with open(filename, 'w', newline='') as f:
+            writer = csv.writer(f)
+            writer.writerow(
+                ["ID", "Year", "Name", "Pos", "School", "Class", "Age", "Ht", "Wt", "Jsy", "Race", "App", "Equip",
+                 "Round", "Tag", "Dev", "OVR", "Spd", "Acc", "Agi", "Str", "Stam", "Awr", "Inj", "Skills", "Created",
+                 "Logo", "Portrait", "Raw"])
+            writer.writerows(data)
+
+    def import_from_csv(self, filename):
+        """Robust Importer: Auto-Translation, Stat Filtering, & Random Dev Traits"""
+
+        # --- 1. SETUP ENGINE FOR RANDOM LOGIC ---
+        try:
+            engine = RookieEngine()
+        except NameError:
+            engine = None
+
+        # --- DEFINITIONS FOR FILTERING ---
+        pos_config = {
+            'QB': ['Throw Power', 'Short Acc', 'Med Acc', 'Deep Acc', 'Throw on Run', 'Play Action',
+                   'Throw Under Pressure', 'Carrying', 'Break Sack', 'Change of Direction', 'Juke Move', 'Spin Move'],
+            'HB': ['Carrying', 'BC Vision', 'Break Tackle', 'Change of Direction', 'Juke Move', 'Spin Move',
+                   'Stiff Arm', 'Trucking', 'Catching', 'Kick Return', 'Catch in Traffic', 'Jumping',
+                   'Short Route', 'Med Route', 'Deep Route', 'Pass Block', 'Release'],
+            'WR': ['Catching', 'Catch in Traffic', 'Spec Catch', 'Short Route', 'Med Route', 'Deep Route',
+                   'Kick Return', 'Carrying', 'Release', 'Change of Direction', 'Juke Move', 'Spin Move',
+                   'Break Tackle', 'Jumping', 'BC Vision'],
+            'TE': ['Catching', 'Catch in Traffic', 'Spec Catch', 'Carrying', 'Run Block', 'Run Block Power',
+                   'Run Block Finesse', 'Pass Block', 'Pass Block Power', 'Pass Block Finesse', 'Short Route',
+                   'Med Route', 'Deep Route', 'Release', 'BC Vision', 'Lead Block', 'Break Tackle', 'Trucking',
+                   'Stiff Arm', 'Impact Blocking', 'Change of Direction'],
+            'OT': ['Run Block', 'Run Block Power', 'Run Block Finesse', 'Pass Block', 'Pass Block Power',
+                   'Pass Block Finesse', 'Impact Block', 'Change of Direction', 'Lead Block', 'Toughness'],
+            'G': ['Run Block', 'Run Block Power', 'Run Block Finesse', 'Pass Block', 'Pass Block Power',
+                  'Pass Block Finesse', 'Impact Block', 'Change of Direction', 'Lead Block', 'Toughness'],
+            'C': ['Run Block', 'Run Block Power', 'Run Block Finesse', 'Pass Block', 'Pass Block Power',
+                  'Pass Block Finesse', 'Impact Block', 'Change of Direction', 'Lead Block', 'Toughness'],
+            'DT': ['Block Shedding', 'Power Move', 'Finesse Move', 'Tackling', 'Pursuit', 'Hit Power', 'Toughness',
+                   'Play Rec', 'Impact Block'],
+            'DE': ['Block Shedding', 'Power Move', 'Finesse Move', 'Tackling', 'Pursuit', 'Hit Power', 'Toughness',
+                   'Play Rec', 'Impact Block'],
+            'LE': ['Block Shedding', 'Power Move', 'Finesse Move', 'Tackling', 'Pursuit', 'Hit Power', 'Toughness',
+                   'Play Rec', 'Impact Block'],
+            'RE': ['Block Shedding', 'Power Move', 'Finesse Move', 'Tackling', 'Pursuit', 'Hit Power', 'Toughness',
+                   'Play Rec', 'Impact Block'],
+            'OLB': ['Tackling', 'Block Shedding', 'Pursuit', 'Man Coverage', 'Zone Coverage', 'Hit Power',
+                    'Change of Direction', 'Press', 'Play Rec', 'Toughness', 'Jumping', 'Power Move', 'Finesse Move'],
+            'MLB': ['Tackling', 'Block Shedding', 'Pursuit', 'Man Coverage', 'Zone Coverage', 'Hit Power', 'Play Rec',
+                    'Change of Direction', 'Toughness', 'Jumping', 'Power Move', 'Finesse Move'],
+            'WILL': ['Tackling', 'Block Shedding', 'Pursuit', 'Man Coverage', 'Zone Coverage', 'Hit Power',
+                     'Change of Direction', 'Press', 'Play Rec', 'Toughness', 'Jumping', 'Power Move', 'Finesse Move'],
+            'MIKE': ['Tackling', 'Block Shedding', 'Pursuit', 'Man Coverage', 'Zone Coverage', 'Hit Power', 'Play Rec',
+                     'Change of Direction', 'Toughness', 'Jumping', 'Power Move', 'Finesse Move'],
+            'SAM': ['Tackling', 'Block Shedding', 'Pursuit', 'Man Coverage', 'Zone Coverage', 'Hit Power',
+                    'Change of Direction', 'Press', 'Play Rec', 'Toughness', 'Jumping', 'Power Move', 'Finesse Move'],
+            'CB': ['Man Coverage', 'Zone Coverage', 'Press', 'Play Rec', 'Catching', 'Change of Direction',
+                   'Spec Catch', 'Catch in Traffic', 'Carrying', 'Jumping', 'Hit Power', 'Tackling', 'Pursuit'],
+            'S': ['Zone Coverage', 'Man Coverage', 'Tackling', 'Pursuit', 'Hit Power', 'Play Rec', 'Block Shedding',
+                  'Jumping', 'Toughness', 'Catching', 'Catch in Traffic', 'Carrying', 'Spec Catch', 'Press'],
+            'FS': ['Zone Coverage', 'Man Coverage', 'Tackling', 'Pursuit', 'Hit Power', 'Play Rec', 'Block Shedding',
+                   'Jumping', 'Toughness', 'Catching', 'Catch in Traffic', 'Carrying', 'Spec Catch', 'Press'],
+            'SS': ['Zone Coverage', 'Man Coverage', 'Tackling', 'Pursuit', 'Hit Power', 'Play Rec', 'Block Shedding',
+                   'Jumping', 'Toughness', 'Catching', 'Catch in Traffic', 'Carrying', 'Spec Catch', 'Press'],
+            'K': ['Kick Power', 'Kick Accuracy', 'Carrying', 'Short Acc', 'Med Acc', 'Deep Acc', 'Throw on Run',
+                  'Throw Power'],
+            'P': ['Kick Power', 'Kick Accuracy', 'Carrying', 'Short Acc', 'Med Acc', 'Deep Acc', 'Throw on Run',
+                  'Throw Power'],
+            'K/P': ['Kick Power', 'Kick Accuracy', 'Carrying', 'Short Acc', 'Med Acc', 'Deep Acc', 'Throw on Run',
+                    'Throw Power']
         }
 
-        skill_dict = {}
-        for k, v in raw['skills'].items():
-            val = min(int(int(v) * skill_mod * 0.90), 99)
-            skill_dict[k] = val
-        madden['skills'] = skill_dict
-        avg_skill = sum(skill_dict.values()) / len(skill_dict) if skill_dict else 70
-        madden['ovr'] = int((madden['speed'] + madden['awr'] + avg_skill) / 3)
-        return madden
+        # 1. Read File
+        rows = []
+        encodings = ['utf-8-sig', 'utf-8', 'cp1252', 'latin1']
+        for enc in encodings:
+            try:
+                with open(filename, 'r', encoding=enc) as f:
+                    rows = list(csv.DictReader(f))
+                break
+            except UnicodeDecodeError:
+                continue
+
+        if not rows: return 0, 0, ["Error: Could not read file content."]
+
+        # 2. Analyze Headers
+        headers = list(rows[0].keys())
+        header_map = {re.sub(r'[^a-zA-Z0-9]', '', h).lower(): h for h in headers}
+
+        # 3. Check Keys
+        name_keys = ['name', 'playername', 'fullname', 'first', 'firstname', 'fname', 'first name']
+        pos_keys = ['pos', 'position', 'positionid', 'postion', 'archetype']
+
+        has_name = any(re.sub(r'[^a-zA-Z0-9]', '', k).lower() in header_map for k in name_keys)
+        has_pos = any(re.sub(r'[^a-zA-Z0-9]', '', k).lower() in header_map for k in pos_keys)
+
+        if not has_name or not has_pos:
+            return 0, 0, [f"Missing Columns. Found: {headers}"]
+
+        # 4. Helpers
+        def get_val(row_dict, candidates, default=""):
+            for k in candidates:
+                clean_k = re.sub(r'[^a-zA-Z0-9]', '', k).lower()
+                if clean_k in header_map:
+                    real_key = header_map[clean_k]
+                    val = row_dict.get(real_key)
+                    if val: return str(val).strip()
+            return default
+
+        def get_int(keys, d=0):
+            try:
+                v = get_val(row, keys)
+                if not v: return d
+                clean_v = re.sub(r"[^0-9.]", "", v)
+                if not clean_v: return d
+                return int(float(clean_v))
+            except:
+                return d
+
+        self.cursor.execute("SELECT draft_year, name, position, school FROM rookies")
+        existing = set()
+        for r in self.cursor.fetchall():
+            existing.add((int(r[0]), str(r[1]).lower(), str(r[2]).lower(), str(r[3]).lower()))
+
+        new_data = []
+        count = 0
+        skipped = 0
+        errors = []
+
+        for i, row in enumerate(rows):
+            try:
+                p_name = get_val(row, ['name', 'playername', 'fullname'])
+                if not p_name:
+                    f = get_val(row, ['first', 'firstname', 'first name'])
+                    l = get_val(row, ['last', 'lastname', 'last name'])
+                    if f or l: p_name = f"{f} {l}".strip()
+
+                p_pos = get_val(row, ['pos', 'position', 'postion', 'archetype']).upper()
+
+                if not p_name and not p_pos: continue
+                if not p_pos:
+                    errors.append(f"Row {i + 1}: Missing Position for player '{p_name}'")
+                    continue
+
+                if " " in p_pos: p_pos = p_pos.split(" ")[0]
+                if "-" in p_pos: p_pos = p_pos.split("-")[0]
+
+                lookup_pos = p_pos
+                if lookup_pos in ['RILB', 'LILB']: lookup_pos = 'MLB'
+                if lookup_pos in ['ROLB', 'LOLB']: lookup_pos = 'OLB'
+                if lookup_pos in ['LE', 'RE']: lookup_pos = 'DE'
+
+                try:
+                    d_year = int(get_val(row, ['year', 'draft year'], "2026"))
+                except:
+                    d_year = 2026
+                raw_school = get_val(row, ['school', 'college', 'team', 'university'], "N/A")
+                p_school = normalize_school(raw_school)
+
+                if (d_year, p_name.lower(), p_pos.lower(), p_school.lower()) in existing:
+                    skipped += 1;
+                    continue
+
+                raw_race = get_val(row, ['race', 'skin', 'face/race'], "Medium African American").upper()
+                if "BLK" in raw_race or "BLACK" in raw_race:
+                    final_race = random.choice(
+                        ["Dark African American", "Medium African American", "Light African American"])
+                elif "WHT" in raw_race or "WHITE" in raw_race:
+                    final_race = "White"
+                elif "API" in raw_race:
+                    final_race = "Pacific Asian Islander"
+                elif "MEX" in raw_race:
+                    final_race = "Spanish"
+                elif "MUL" in raw_race:
+                    final_race = "Light African American"
+                else:
+                    final_race = "Medium African American"
+
+                extracted_skills = {}
+                allowed_stats = pos_config.get(lookup_pos, [])
+                for abbr, full_name in CSV_MAP.items():
+                    if full_name in allowed_stats:
+                        val = get_val(row, [abbr, full_name])
+                        if val:
+                            try:
+                                clean_val = re.sub(r"[^0-9.]", "", val)
+                                if clean_val: extracted_skills[full_name] = int(float(clean_val))
+                            except:
+                                continue
+
+                skills_json = json.dumps(extracted_skills)
+
+                p_round = get_val(row, ['round', 'projected', 'proj round'], "UDFA")
+                draft_tag = "Standard"
+                final_dev = "Normal"
+
+                if engine:
+                    draft_tag, _ = engine.determine_draft_outcome(p_round)
+                    final_dev = engine.generate_dev_trait(draft_tag)
+
+                entry = (
+                    d_year, p_name, p_pos, p_school,
+                    get_val(row, ['class', 'year'], "FR"),
+                    get_int(['age'], 21),
+                    get_val(row, ['ht', 'height'], "6'0"),
+                    get_int(['wt', 'weight'], 200),
+                    get_int(['jsy', 'jersey', 'num', 'jersey number', 'jerseynumber'], 0),
+                    final_race,
+                    get_val(row, ['app', 'appearance'], ""),
+                    get_val(row, ['equip', 'equipment'], ""),
+                    p_round, draft_tag, final_dev,
+                    get_int(['ovr', 'overall'], 70),
+                    get_int(['spd', 'speed'], 80),
+                    get_int(['acc', 'accel', 'acceleration'], 80),
+                    get_int(['agi', 'agility'], 80),
+                    get_int(['str', 'strength'], 70),
+                    get_int(['stm', 'stamina', 'sta'], 80),
+                    get_int(['awr', 'awareness'], 60),
+                    get_int(['inj', 'injury'], 85),
+                    skills_json, 0,
+                    get_val(row, ['logo', 'logo_path'], ""),
+                    "", "{}"
+                )
+                new_data.append(entry)
+                count += 1
+            except Exception as e:
+                detailed_error = traceback.format_exc()
+                errors.append(f"Row {i} Error: {str(e)}\nTrace: {detailed_error}")
+
+        if new_data:
+            self.cursor.executemany("""
+                        INSERT INTO rookies (draft_year, name, position, school, class_year, age, 
+                                           height, weight, jersey_num, race, appearance_notes, equipment_notes,
+                                           projected_round, draft_grade_tag, dev_trait, ovr_rating, 
+                                           speed, acceleration, agility, strength, stamina, awareness, injury, skills_json, is_created, logo_path, portrait_path, raw_inputs)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """, new_data)
+            self.conn.commit()
+
+        return count, skipped, errors
+
+    def close(self):
+        self.conn.close()
 
 
 # --- 3. LOGO MANAGER ---
@@ -392,15 +697,7 @@ class LogoManager:
         self.cache_dir = "logos"
         if not os.path.exists(self.cache_dir):
             os.makedirs(self.cache_dir)
-
-        self.school_domains = {
-            "ohio state": "osu.edu", "alabama": "ua.edu", "lsu": "lsu.edu", "usc": "usc.edu",
-            "ucla": "ucla.edu", "notre dame": "nd.edu", "penn state": "psu.edu", "texas a&m": "tamu.edu",
-            "ole miss": "olemiss.edu", "oklahoma": "ou.edu", "florida state": "fsu.edu", "michigan state": "msu.edu",
-            "georgia": "uga.edu", "virginia tech": "vt.edu", "georgia tech": "gatech.edu", "unc": "unc.edu",
-            "smu": "smu.edu", "tcu": "tcu.edu", "byu": "byu.edu", "ucf": "ucf.edu", "michigan": "umich.edu",
-            "texas": "utexas.edu", "florida": "ufl.edu", "miami": "miami.edu", "oregon": "uoregon.edu"
-        }
+        self.school_domains = SCHOOL_MAP.copy()
 
     def get_local_path(self, school_name):
         safe_name = "".join(c for c in school_name if c.isalnum()).rstrip()
@@ -412,8 +709,8 @@ class LogoManager:
             img = Image.new('RGB', (100, 100), color=(50, 50, 50))
             d = ImageDraw.Draw(img)
             img.save(path)
-        except Exception as e:
-            print(f"Placeholder error: {e}")
+        except:
+            pass
 
     def fetch_logo(self, school_name, callback=None):
         if not HAS_IMG_LIBS: return
@@ -425,7 +722,7 @@ class LogoManager:
                 return
 
             clean_name = school_name.lower().strip()
-            domain = self.school_domains.get(clean_name, clean_name.replace(" ", "") + ".edu")
+            domain = clean_name.replace(" ", "") + ".edu"
             url = f"https://www.google.com/s2/favicons?domain={domain}&sz=128"
 
             try:
@@ -444,38 +741,78 @@ class LogoManager:
         threading.Thread(target=run, daemon=True).start()
 
 
+class ScrollableFrame(tk.Frame):
+    def __init__(self, container, *args, **kwargs):
+        super().__init__(container, *args, **kwargs)
+        self.canvas = tk.Canvas(self, bg="#1e1e1e", highlightthickness=0)
+        self.scrollbar = ttk.Scrollbar(self, orient="vertical", command=self.canvas.yview)
+        self.scrollable_window = tk.Frame(self.canvas, bg="#1e1e1e")
+        self.scrollable_window.bind("<Configure>",
+                                    lambda e: self.canvas.configure(scrollregion=self.canvas.bbox("all")))
+        self.window_id = self.canvas.create_window((0, 0), window=self.scrollable_window, anchor="nw")
+        self.canvas.configure(yscrollcommand=self.scrollbar.set)
+        self.canvas.pack(side="left", fill="both", expand=True)
+        self.scrollbar.pack(side="right", fill="y")
+        self.canvas.bind("<Configure>", self._on_canvas_configure)
+        self.canvas.bind_all("<MouseWheel>", self._on_mousewheel)
+
+    def _on_canvas_configure(self, event):
+        self.canvas.itemconfig(self.window_id, width=event.width)
+
+    def _on_mousewheel(self, event):
+        if self.canvas.winfo_exists():
+            self.canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
+
+
 # --- 4. UI ---
 class MaddenScoutApp(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("Madden 26 Scout - Initializing...")
-        self.geometry("1400x850")  # WIDER for split screen columns
+        self.title("Madden Scout - Initializing...")
+        self.geometry("1400x850")
         self.configure(bg="#1e1e1e")
         self.update()
 
         self.engine = RookieEngine()
         self.logo_mgr = LogoManager()
 
+        self.portrait_dir = "player_portraits"
+        if not os.path.exists(self.portrait_dir):
+            os.makedirs(self.portrait_dir)
+
         self.current_screen_name = "setup"
         self.draft_year_var = tk.StringVar(value="2026")
         self.pos_var = tk.StringVar(value="QB")
         self.scout_data = {}
-        self.target_db_path = "madden_draft_v16.db"
+        self.target_db_path = "madden_draft_v17.db"
 
-        # Startup Logic
         session_resumed = self.handle_startup()
-        self.db = DraftClassDB(self.target_db_path)
-        self.title(f"Madden 26 Scout - {os.path.basename(self.target_db_path)}")
 
+        try:
+            self.db = DraftClassDB(self.target_db_path)
+        except sqlite3.DatabaseError:
+            import time
+            bad_filename = f"{self.target_db_path}.corrupted_{int(time.time())}"
+            if os.path.exists(self.target_db_path):
+                try:
+                    os.rename(self.target_db_path, bad_filename)
+                except OSError:
+                    os.remove(self.target_db_path)
+            messagebox.showwarning("Database Repaired",
+                                   f"Database corrupted. Archived as: {bad_filename}\nFresh DB created.")
+            self.db = DraftClassDB(self.target_db_path)
+            session_resumed = False
+
+        self.title(f"Madden Scout - {os.path.basename(self.target_db_path)}")
         self.create_toolbar()
-        self.container = tk.Frame(self, bg="#1e1e1e")
-        self.container.pack(fill="both", expand=True, padx=20, pady=20)
+        self.main_scroll_wrapper = ScrollableFrame(self, bg="#1e1e1e")
+        self.main_scroll_wrapper.pack(fill="both", expand=True, padx=5, pady=5)
+        self.container = self.main_scroll_wrapper.scrollable_window
 
         if session_resumed:
             self.route_to_screen()
         else:
             self.show_setup_screen()
-
         self.protocol("WM_DELETE_WINDOW", self.on_closing)
 
     def handle_startup(self):
@@ -485,18 +822,15 @@ class MaddenScoutApp(tk.Tk):
             with open(config_file, 'r') as f:
                 data = json.load(f)
             last_db = data.get('last_db')
-            auto_resume = data.get('auto_resume', False)
-
-            if auto_resume and last_db and os.path.exists(last_db):
-                self.target_db_path = last_db
+            if data.get('auto_resume', False) and last_db and os.path.exists(last_db):
+                self.target_db_path = last_db;
                 self.draft_year_var.set(data.get('last_year', '2026'))
-                self.current_screen_name = data.get('last_screen', 'setup')
+                self.current_screen_name = data.get('last_screen', 'setup');
                 return True
-
             if last_db and os.path.exists(last_db):
                 msg = f"Found previously used database:\n{os.path.basename(last_db)}\n\nLoad this file?"
                 if messagebox.askyesno("Load Database", msg, parent=self):
-                    self.target_db_path = last_db
+                    self.target_db_path = last_db;
                     return False
         except:
             pass
@@ -512,9 +846,7 @@ class MaddenScoutApp(tk.Tk):
             pass
 
     def on_closing(self):
-        if messagebox.askyesno("Save Session",
-                               "Save your current progress and position?\n(If No, app will ask to verify database next time)",
-                               parent=self):
+        if messagebox.askyesno("Save Session", "Save progress for next time?", parent=self):
             self.save_config(auto_resume=True)
         else:
             self.save_config(auto_resume=False)
@@ -550,6 +882,8 @@ class MaddenScoutApp(tk.Tk):
         edit_menu = tk.Menu(menubar, tearoff=0)
         edit_menu.add_command(label="Edit Selected Player", command=self.edit_selected_player)
         edit_menu.add_command(label="Delete Selected Player", command=self.delete_selected_player)
+        edit_menu.add_separator()
+        edit_menu.add_command(label="Recalculate All Overalls (Max 80)", command=self.recalculate_database)
         menubar.add_cascade(label="Edit", menu=edit_menu)
         self.config(menu=menubar)
 
@@ -558,7 +892,7 @@ class MaddenScoutApp(tk.Tk):
         if f:
             self.db.close();
             self.db = DraftClassDB(f)
-            self.target_db_path = f
+            self.target_db_path = f;
             self.save_config(auto_resume=False)
             self.title(f"Madden 26 Scout - {os.path.basename(f)}")
             self.show_roster_screen()
@@ -574,18 +908,38 @@ class MaddenScoutApp(tk.Tk):
         if f:
             if messagebox.askyesno("Import", "Add players from CSV?", parent=self):
                 try:
-                    c, skipped = self.db.import_from_csv(f)
-                    messagebox.showinfo("Success", f"Imported {c} players.\nSkipped {skipped} duplicates.", parent=self)
+                    c, s, errs = self.db.import_from_csv(f)
+                    msg = f"Imported {c} players. \nSkipped {s} duplicates."
+                    if errs: msg += f"\n\nErrors encountered: \n{errs[0]}"
+                    messagebox.showinfo("Import Results", msg, parent=self)
                     self.show_roster_screen()
                 except Exception as e:
                     messagebox.showerror("Error", str(e), parent=self)
 
-    # --- SCREEN 1: BIO ---
+    def recalculate_database(self):
+        if not messagebox.askyesno("Recalculate All?",
+                                   "Update ALL players to new Max 80 OVR scale?\nIndividual stats remain same."): return
+        year = self.draft_year_var.get();
+        players = self.db.get_class(year);
+        count = 0
+        for p in players:
+            try:
+                skills = json.loads(p[24])
+            except:
+                skills = {}
+            new_ovr = self.engine.calculate_ovr_from_stats(p[17], p[22], skills, p[15])
+            self.db.cursor.execute("UPDATE rookies SET ovr_rating = ? WHERE id = ?", (new_ovr, p[0]))
+            count += 1
+        self.db.conn.commit()
+        messagebox.showinfo("Success", f"Updated {count} players.");
+        if self.current_screen_name == "roster": self.show_roster_screen()
+
+    # --- UI SCREENS ---
     def show_setup_screen(self):
         self.current_screen_name = "setup"
         self.clear_container()
-
         self.current_logo_path = ""
+        self.current_portrait_path = ""
 
         def update_logo_display(path):
             if HAS_IMG_LIBS and os.path.exists(path):
@@ -609,8 +963,24 @@ class MaddenScoutApp(tk.Tk):
                 if os.path.exists(path): os.remove(path)
                 self.logo_mgr.fetch_logo(school, update_logo_display)
 
-        tk.Label(self.container, text="Madden 26 Scout", font=("Impact", 20), bg="#1e1e1e", fg="white").pack(pady=5)
+        def upload_portrait():
+            f = filedialog.askopenfilename(filetypes=[("Images", "*.png;*.jpg;*.jpeg;*.webp")])
+            if f:
+                try:
+                    ext = os.path.splitext(f)[1]
+                    unique_name = f"{uuid.uuid4()}{ext}"
+                    local_path = os.path.join(self.portrait_dir, unique_name)
+                    shutil.copy(f, local_path)
+                    self.current_portrait_path = local_path
+                    img = Image.open(local_path)
+                    img.thumbnail((120, 120))
+                    photo = ImageTk.PhotoImage(img)
+                    self.portrait_preview.config(image=photo, text="");
+                    self.portrait_preview.image = photo
+                except Exception as e:
+                    messagebox.showerror("Error", f"Failed to upload: {e}")
 
+        tk.Label(self.container, text="Madden Scout", font=("Impact", 20), bg="#1e1e1e", fg="white").pack(pady=5)
         f = tk.Frame(self.container, bg="#1e1e1e");
         f.pack()
         tk.Label(f, text="Draft Year:", bg="#1e1e1e", fg="#ccc").grid(row=0, column=0)
@@ -619,13 +989,19 @@ class MaddenScoutApp(tk.Tk):
         grp = tk.LabelFrame(self.container, text=" Player Bio ", bg="#1e1e1e", fg="#4cd137", font=("Arial", 10, "bold"))
         grp.pack(fill="x", pady=10, padx=20)
 
-        input_subframe = tk.Frame(grp, bg="#1e1e1e")
+        input_subframe = tk.Frame(grp, bg="#1e1e1e");
         input_subframe.pack(side="left", fill="both", expand=True)
-        logo_subframe = tk.Frame(grp, bg="#1e1e1e")
-        logo_subframe.pack(side="right", padx=20, pady=10)
+        img_subframe = tk.Frame(grp, bg="#1e1e1e");
+        img_subframe.pack(side="right", padx=10, pady=10)
 
-        self.logo_label = tk.Label(logo_subframe, bg="#1e1e1e")
-        self.logo_label.pack()
+        tk.Label(img_subframe, text="School Logo", bg="#1e1e1e", fg="#888", font=("Arial", 8)).pack()
+        self.logo_label = tk.Label(img_subframe, bg="#222", width=12, height=6);
+        self.logo_label.pack(pady=5)
+        tk.Label(img_subframe, text="Player Photo", bg="#1e1e1e", fg="#888", font=("Arial", 8)).pack(pady=(10, 0))
+        self.portrait_preview = tk.Label(img_subframe, text="No Image", bg="#222", fg="#555", width=12, height=6)
+        self.portrait_preview.pack(pady=5)
+        tk.Button(img_subframe, text="Upload Photo", command=upload_portrait, bg="#333", fg="white",
+                  font=("Arial", 8)).pack()
 
         g = tk.Frame(input_subframe, bg="#1e1e1e");
         g.pack(pady=5)
@@ -673,7 +1049,6 @@ class MaddenScoutApp(tk.Tk):
         vis_grp.pack(fill="x", pady=5, padx=20)
         v = tk.Frame(vis_grp, bg="#1e1e1e");
         v.pack(pady=5)
-
         self.chk_hair = tk.IntVar();
         self.chk_locs = tk.IntVar();
         self.chk_beard = tk.IntVar()
@@ -687,35 +1062,23 @@ class MaddenScoutApp(tk.Tk):
         tk.Label(vis_grp, text="Equipment:", bg="#1e1e1e", fg="#888").pack(anchor="w", padx=10)
         self.equip_entry = tk.Entry(vis_grp, width=50);
         self.equip_entry.pack(padx=10, pady=5)
-
         tk.Button(self.container, text="Next: Stats ->", command=self.show_stats_screen, bg="#007acc", fg="white",
                   font=("Arial", 12)).pack(pady=15)
 
-    # --- SCREEN 2: STATS ---
     def show_stats_screen(self):
         if not self.name_entry.get(): return messagebox.showerror("Error", "Name required")
-
         self.scout_data = {
-            'draft_year': self.draft_year_var.get(),
-            'name': self.name_entry.get(),
-            'school': self.school_entry.get(),
-            'pos': self.pos_var.get(),
-            'class': self.class_var.get(),
-            'height': self.height_entry.get() or "6'0",
-            'weight': self.weight_entry.get() or "200",
-            'jersey': self.jersey_entry.get() or "0",
-            'race': self.race_var.get(),
-            'proj_round': self.round_var.get(),
-            'is_long_hair': self.chk_hair.get(),
-            'is_locs': self.chk_locs.get(),
-            'is_beard': self.chk_beard.get(),
-            'equip': self.equip_entry.get(),
-            'logo': self.current_logo_path
+            'draft_year': self.draft_year_var.get(), 'name': self.name_entry.get(),
+            'school': self.school_entry.get(), 'pos': self.pos_var.get(), 'class': self.class_var.get(),
+            'height': self.height_entry.get() or "6'0", 'weight': self.weight_entry.get() or "200",
+            'jersey': self.jersey_entry.get() or "0", 'race': self.race_var.get(),
+            'proj_round': self.round_var.get(), 'is_long_hair': self.chk_hair.get(),
+            'is_locs': self.chk_locs.get(), 'is_beard': self.chk_beard.get(),
+            'equip': self.equip_entry.get(), 'logo': self.current_logo_path,
+            'portrait': self.current_portrait_path
         }
-
         needed = self.engine.pos_config.get(self.scout_data['pos'], [])
         self.clear_container()
-
         tk.Label(self.container, text=f"Scouting: {self.scout_data['name']}", font=("Arial", 14, "bold"), bg="#1e1e1e",
                  fg="white").pack(pady=5)
         sf = tk.Frame(self.container, bg="#1e1e1e");
@@ -761,22 +1124,50 @@ class MaddenScoutApp(tk.Tk):
             raw['stam'] = self.base_entries['Stamina'].get()
             raw['awr'] = self.base_entries['Awareness'].get()
             raw['inj'] = self.base_entries['Injury'].get()
-
-            raw['skills'] = {}
-            for k, v in self.skill_entries.items(): raw['skills'][k] = v.get()
-
+            raw['skills'] = {k: v.get() for k, v in self.skill_entries.items()}
             final = self.engine.convert_stats(raw)
             self.db.save_player(final)
             messagebox.showinfo("Success",
                                 f"Drafted {final['name']}\nOVR: {final['ovr']}\nOutcome: {final['draft_grade_tag']}")
             self.show_setup_screen()
         except ValueError:
-            messagebox.showerror("Error", "Check that numeric fields (Weight, Jersey, Stats) contain numbers.")
+            messagebox.showerror("Error", "Check numeric fields.")
 
-    # --- CREATION MODE (UPDATED FOR TOP 5) ---
     def show_creation_mode(self):
         self.current_screen_name = "creation"
         year = self.draft_year_var.get()
+
+        # --- AUTO-ENFORCE LOGIC: AUDIT DATABASE ---
+        # This block runs every time you open this screen to ensure compliance
+        audit_players = self.db.get_class(year)
+        updates_count = 0
+
+        for p in audit_players:
+            # Extract current data
+            # p indices: 0:id, 15:dev_trait, 16:current_ovr, 17:speed, 22:awr, 24:skills_json
+            pid = p[0]
+            dev_trait = p[15]
+            current_ovr = p[16]
+            spd = p[17]
+            awr = p[22]
+
+            try:
+                skills = json.loads(p[24])
+            except:
+                skills = {}
+
+            # Calculate what the OVR *should* be under strict rules
+            correct_ovr = self.engine.calculate_ovr_from_stats(spd, awr, skills, dev_trait)
+
+            # If the database has a different number (e.g. >80 or old formula), fix it
+            if current_ovr != correct_ovr:
+                self.db.cursor.execute("UPDATE rookies SET ovr_rating = ? WHERE id = ?", (correct_ovr, pid))
+                updates_count += 1
+
+        if updates_count > 0:
+            self.db.conn.commit()
+            print(f"Auto-Corrected {updates_count} players to strict OVR caps.")
+        # -------------------------------------------
 
         win = tk.Toplevel(self)
         win.title(f"Madden Creation Station - Class {year}")
@@ -788,7 +1179,7 @@ class MaddenScoutApp(tk.Tk):
         paned = tk.PanedWindow(win, orient=tk.HORIZONTAL, bg="#1e1e1e", sashwidth=4, sashrelief="ridge")
         paned.pack(fill="both", expand=True, padx=5, pady=5)
 
-        # --- LEFT PANE ---
+        # --- LEFT PANE (Treeview) ---
         left_frame = tk.Frame(paned, bg="#2d2d2d", width=450)
         paned.add(left_frame)
 
@@ -822,18 +1213,16 @@ class MaddenScoutApp(tk.Tk):
         tree.pack(side="left", fill="both", expand=True, padx=(5, 0), pady=5)
         scrollbar.pack(side="right", fill="y", pady=5)
 
-        # --- TAG STYLES ---
-        # Top 5 = Gold Text
-        tree.tag_configure("top5", foreground="#FFD700", font=("Arial", 10, "bold"))
-        # Completed = Crossed Out
-        tree.tag_configure("done", foreground="#666", font=("Arial", 10, "overstrike"))
-        # Standard = White
-        tree.tag_configure("todo", foreground="white")
+        # --- TAG STYLES (UPDATED FOR VISIBILITY) ---
+        tree.tag_configure("top5", foreground="#b8860b", font=("Arial", 10, "bold"))
+        tree.tag_configure("done", foreground="#555", font=("Arial", 10, "overstrike"))
+        tree.tag_configure("todo", foreground="black")
 
-        # --- RIGHT PANE ---
+        # --- RIGHT PANE (Details) ---
         right_frame = tk.Frame(paned, bg="#1e1e1e")
         paned.add(right_frame)
 
+        # Header Frame (Fixed at top of right pane)
         header_frm = tk.Frame(right_frame, bg="#1e1e1e")
         header_frm.pack(fill="x", padx=20, pady=10)
 
@@ -843,12 +1232,37 @@ class MaddenScoutApp(tk.Tk):
         self.det_name_lbl = tk.Label(header_frm, text="Select a Player", font=("Impact", 28), bg="#1e1e1e", fg="white")
         self.det_name_lbl.pack(side="left", fill="x")
 
-        details_container = tk.Frame(right_frame, bg="#1e1e1e")
-        details_container.pack(fill="both", expand=True, padx=20)
+        # Scrollable Details Wrapper
+        details_wrapper = ScrollableFrame(right_frame, bg="#1e1e1e")
+        details_wrapper.pack(fill="both", expand=True, padx=5)
 
+        # This is where we will put the widgets. It's safe to define here.
+        details_container = details_wrapper.scrollable_window
+
+        # --- DISPLAY FUNCTION ---
         def display_player_details(data):
-            for widget in details_container.winfo_children(): widget.destroy()
+            # 1. Clear previous details
+            for widget in details_container.winfo_children():
+                widget.destroy()
 
+            # 2. Extract Portrait Path (Safe here because 'data' is passed in)
+            portrait_path = data[27] if len(data) > 27 else ""
+
+            # 3. Display Portrait (If exists)
+            if portrait_path and os.path.exists(portrait_path):
+                try:
+                    img = Image.open(portrait_path)
+                    img.thumbnail((150, 200))
+                    ph = ImageTk.PhotoImage(img)
+
+                    # Pack to the right side of the container
+                    port_lbl = tk.Label(details_container, image=ph, bg="#1e1e1e")
+                    port_lbl.image = ph
+                    port_lbl.pack(side="right", anchor="n", padx=20, pady=10)
+                except:
+                    pass
+
+            # 4. Display Bio Info
             bio_frame = tk.LabelFrame(details_container, text=" Player Info ", bg="#1e1e1e", fg="#00bfff",
                                       font=("Arial", 12, "bold"))
             bio_frame.pack(fill="x", pady=5)
@@ -873,6 +1287,7 @@ class MaddenScoutApp(tk.Tk):
             mk_field(bio_frame, "Skin/Race:", data[10], 2, 2)
             mk_field(bio_frame, "College Yr:", data[5], 2, 4)
 
+            # 5. Visuals
             app_frame = tk.LabelFrame(details_container, text=" Visuals ", bg="#1e1e1e", fg="#f0ad4e",
                                       font=("Arial", 12, "bold"))
             app_frame.pack(fill="x", pady=5)
@@ -882,6 +1297,7 @@ class MaddenScoutApp(tk.Tk):
             tk.Label(app_frame, text=f"Equipment Notes: {data[12]}", bg="#1e1e1e", fg="white", wraplength=600,
                      justify="left").pack(anchor="w", padx=10, pady=2)
 
+            # 6. Ratings
             rat_frame = tk.LabelFrame(details_container, text=" Ratings ", bg="#1e1e1e", fg="#4cd137",
                                       font=("Arial", 12, "bold"))
             rat_frame.pack(fill="both", expand=True, pady=5)
@@ -928,6 +1344,7 @@ class MaddenScoutApp(tk.Tk):
             else:
                 self.det_logo_lbl.config(image='')
 
+        # --- SELECTION LOGIC ---
         self.checklist_data = {}
 
         def on_select(event):
@@ -949,11 +1366,9 @@ class MaddenScoutApp(tk.Tk):
                 new_status = self.db.toggle_created_status(data["id"], data["created"])
                 self.checklist_data[item]["created"] = new_status
 
-                # Logic for refreshing the icon and tag
+                # Refresh row
                 is_done = new_status == 1
                 icon = "☑" if is_done else "☐"
-
-                # Check rank for tag
                 rank_val = tree.set(item, "Rank")
                 try:
                     rank_int = int(rank_val)
@@ -963,7 +1378,7 @@ class MaddenScoutApp(tk.Tk):
                 if is_done:
                     tag = "done"
                 elif rank_int <= 5:
-                    tag = "top5"  # Preserve Gold for Top 5
+                    tag = "top5"
                 else:
                     tag = "todo"
 
@@ -973,6 +1388,7 @@ class MaddenScoutApp(tk.Tk):
 
         def load_list():
             for i in tree.get_children(): tree.delete(i)
+            # Re-fetch players (because we just auto-corrected them!)
             players = self.db.get_class(year)
             if not players: return
 
@@ -985,11 +1401,10 @@ class MaddenScoutApp(tk.Tk):
                 if is_done:
                     tag = "done"
                 elif rank <= 5:
-                    tag = "top5"  # Top 5 Gold Tag
+                    tag = "top5"
                 else:
                     tag = "todo"
 
-                # Added Rank (#) and Proj Round to values
                 iid = tree.insert("", "end", values=(icon, rank, r[2], r[3], r[13], r[16]), tags=(tag,))
                 self.checklist_data[iid] = {"id": r[0], "created": r[25]}
 
@@ -1001,61 +1416,27 @@ class MaddenScoutApp(tk.Tk):
         tree.bind("<ButtonRelease-1>", toggle_status)
         load_list()
 
-    # --- DASHBOARD ---
     def show_dashboard_screen(self):
-        self.current_screen_name = "dashboard"
+        self.current_screen_name = "dashboard";
         self.clear_container()
-        year = self.draft_year_var.get()
+        year = self.draft_year_var.get();
         stats = self.db.get_dashboard_stats(year)
-
         h = tk.Frame(self.container, bg="#1e1e1e");
         h.pack(fill="x", pady=10)
-        tk.Label(h, text=f"{year} Class Dashboard", font=("Impact", 20), bg="#1e1e1e", fg="#ffcc00").pack(side="left",
-                                                                                                          padx=10)
+        tk.Label(h, text=f"{year} Dashboard", font=("Impact", 20), bg="#1e1e1e", fg="#ffcc00").pack(side="left",
+                                                                                                    padx=10)
         tk.Button(h, text="Back", command=self.show_setup_screen).pack(side="right", padx=10)
 
         c = tk.Frame(self.container, bg="#1e1e1e");
         c.pack(fill="x", pady=20)
-
-        def mk(p, t, v, cl):
-            f = tk.Frame(p, bg=cl, padx=5, pady=5);
+        for t, v, cl in [("Prospects", stats['total'], "#007acc"), ("Avg OVR", stats['avg_ovr'], "#28a745")]:
+            f = tk.Frame(c, bg=cl, padx=5, pady=5);
             f.pack(side="left", expand=True, fill="both", padx=10)
             tk.Label(f, text=t, bg=cl, fg="white").pack();
-            tk.Label(f, text=str(v), bg=cl, fg="white", font=("Arial", 24, "bold")).pack()
+            tk.Label(f, text=str(v), bg=cl, fg="white", font=("Arial", 24)).pack()
 
-        mk(c, "Total Prospects", stats['total'], "#007acc");
-        mk(c, "Avg OVR", stats['avg_ovr'], "#28a745")
-
-        table_frame = tk.Frame(self.container, bg="#1e1e1e")
-        table_frame.pack(fill="both", expand=True, padx=10)
-
-        left_frame = tk.Frame(table_frame, bg="#1e1e1e");
-        left_frame.pack(side="left", fill="both", expand=True, padx=5)
-        tk.Label(left_frame, text="Positional Breakdown", font=("Arial", 12, "bold"), bg="#1e1e1e", fg="white").pack(
-            pady=5)
-        tr = ttk.Treeview(left_frame, columns=("Pos", "Count"), show="headings", height=10)
-        tr.heading("Pos", text="Position");
-        tr.heading("Count", text="Count")
-        tr.column("Pos", width=100, anchor="center");
-        tr.column("Count", width=100, anchor="center")
-        tr.pack(fill="both", expand=True)
-        for p, count in stats['pos_counts']: tr.insert("", "end", values=(p, count))
-
-        right_frame = tk.Frame(table_frame, bg="#1e1e1e");
-        right_frame.pack(side="right", fill="both", expand=True, padx=5)
-        tk.Label(right_frame, text="Demographics Breakdown", font=("Arial", 12, "bold"), bg="#1e1e1e", fg="white").pack(
-            pady=5)
-        dr = ttk.Treeview(right_frame, columns=("Race", "Count"), show="headings", height=10)
-        dr.heading("Race", text="Race/Skin Tone");
-        dr.heading("Count", text="Count")
-        dr.column("Race", width=200, anchor="w");
-        dr.column("Count", width=80, anchor="center")
-        dr.pack(fill="both", expand=True)
-        for race, count in stats['race_counts']: dr.insert("", "end", values=(race, count))
-
-    # --- ROSTER ---
     def show_roster_screen(self):
-        self.current_screen_name = "roster"
+        self.current_screen_name = "roster";
         self.clear_container()
         year = self.draft_year_var.get()
         h = tk.Frame(self.container, bg="#1e1e1e");
@@ -1065,8 +1446,7 @@ class MaddenScoutApp(tk.Tk):
 
         cols = ("Name", "Pos", "Ht", "Wt", "Round", "Tag", "OVR")
         self.tree = ttk.Treeview(self.container, columns=cols, show="headings", height=15)
-        for c in cols: self.tree.heading(c, text=c); self.tree.column(c, width=70)
-        self.tree.column("Name", width=140);
+        for c in cols: self.tree.heading(c, text=c); self.tree.column(c, width=70 if c != "Name" else 140)
         self.tree.pack(fill="both", expand=True)
 
         self.roster_data = {}
@@ -1075,122 +1455,185 @@ class MaddenScoutApp(tk.Tk):
             self.roster_data[iid] = r
 
         self.tree.bind("<Double-1>", lambda e: self.edit_selected_player())
-        self.context_menu = tk.Menu(self, tearoff=0)
-        self.context_menu.add_command(label="Edit", command=self.edit_selected_player)
-        self.context_menu.add_command(label="Delete", command=self.delete_selected_player)
+        menu = tk.Menu(self, tearoff=0);
+        menu.add_command(label="Edit", command=self.edit_selected_player);
+        menu.add_command(label="Delete", command=self.delete_selected_player)
         self.tree.bind("<Button-3>", lambda e: (self.tree.selection_set(self.tree.identify_row(e.y)),
-                                                self.context_menu.tk_popup(e.x_root, e.y_root)))
+                                                menu.tk_popup(e.x_root, e.y_root)))
 
     def delete_selected_player(self):
         if hasattr(self, 'tree') and self.tree.selection():
             item = self.tree.selection()[0];
             pid = self.roster_data[item][0]
-            if messagebox.askyesno("Delete", "Delete player?", parent=self):
-                self.db.delete_player(pid);
-                self.tree.delete(item)
+            if messagebox.askyesno("Delete", "Delete player?"): self.db.delete_player(pid); self.tree.delete(item)
 
     def edit_selected_player(self):
-        if hasattr(self, 'tree') and self.tree.selection():
-            self.open_edit_window(self.roster_data[self.tree.selection()[0]][0])
+        if hasattr(self, 'tree') and self.tree.selection(): self.open_edit_window(
+            self.roster_data[self.tree.selection()[0]][0])
 
     def open_edit_window(self, pid):
         data = self.db.get_player_by_id(pid)
         win = tk.Toplevel(self);
         win.title(f"Edit {data[2]}");
-        win.geometry("600x800");
+        win.geometry("750x600");
         win.configure(bg="#2d2d2d")
-        win.lift();
-        win.focus_force()
+        scroll_wrapper = ScrollableFrame(win, bg="#2d2d2d");
+        scroll_wrapper.pack(fill="both", expand=True)
+        content = scroll_wrapper.scrollable_window;
+        content.configure(bg="#2d2d2d")
 
-        if data[26]:
-            if HAS_IMG_LIBS and os.path.exists(data[26]):
+        img_col = tk.Frame(content, bg="#2d2d2d");
+        img_col.grid(row=0, column=4, rowspan=10, padx=20, sticky="n")
+        if data[26] and HAS_IMG_LIBS and os.path.exists(data[26]):
+            try:
+                img = Image.open(data[26]).resize((80, 80));
+                ph = ImageTk.PhotoImage(img)
+                lb = tk.Label(img_col, image=ph, bg="#2d2d2d");
+                lb.image = ph;
+                lb.pack(pady=5)
+            except:
+                pass
+
+        curr_port_path = data[27] if len(data) > 27 else ""
+        port_lbl = tk.Label(img_col, text="No Photo", bg="#000", fg="#555", width=20, height=10);
+        port_lbl.pack(pady=10)
+        if curr_port_path and os.path.exists(curr_port_path):
+            try:
+                img = Image.open(curr_port_path).resize((150, 150));
+                ph = ImageTk.PhotoImage(img)
+                port_lbl.config(image=ph, text="");
+                port_lbl.image = ph
+            except:
+                pass
+
+        new_portrait_var = tk.StringVar(value=curr_port_path)
+
+        def change_pic():
+            f = filedialog.askopenfilename(filetypes=[("Images", "*.png;*.jpg")])
+            if f:
                 try:
-                    img = Image.open(data[26]).resize((80, 80), Image.Resampling.LANCZOS)
+                    ext = os.path.splitext(f)[1];
+                    unique_name = f"{uuid.uuid4()}{ext}"
+                    local_path = os.path.join(self.portrait_dir, unique_name);
+                    shutil.copy(f, local_path)
+                    new_portrait_var.set(local_path)
+                    img = Image.open(local_path).resize((150, 150));
                     ph = ImageTk.PhotoImage(img)
-                    lb = tk.Label(win, image=ph, bg="#2d2d2d");
-                    lb.image = ph
-                    lb.grid(row=0, column=3, rowspan=2)
+                    port_lbl.config(image=ph, text="");
+                    port_lbl.image = ph
                 except:
                     pass
+
+        tk.Button(img_col, text="Change Photo", command=change_pic).pack()
 
         inputs = {}
 
         def add(lbl, val, r, c=0):
-            tk.Label(win, text=lbl, bg="#2d2d2d", fg="white").grid(row=r, column=c, sticky="e", padx=5)
-            e = tk.Entry(win, width=12);
+            tk.Label(content, text=lbl, bg="#2d2d2d", fg="white").grid(row=r, column=c, sticky="e", padx=5)
+            e = tk.Entry(content, width=12);
             e.insert(0, str(val));
-            e.grid(row=r, column=c + 1, padx=5)
+            e.grid(row=r, column=c + 1, padx=5);
             inputs[lbl] = e
 
-        tk.Label(win, text="-- Bio --", bg="#2d2d2d", fg="#00bfff").grid(row=0, columnspan=4)
+        tk.Label(content, text="-- Bio --", bg="#2d2d2d", fg="#00bfff").grid(row=0, columnspan=4)
         add("Name", data[2], 1, 0);
-        add("School", data[4], 1, 2)
+        add("School", data[4], 1, 2);
         add("Height", data[7], 2, 0);
-        add("Weight", data[8], 2, 2)
-        add("Jersey", data[9], 3, 0);
+        add("Weight", data[8], 2, 2);
+        add("Jersey", data[9], 3, 0)
 
-        tk.Label(win, text="Race:", bg="#2d2d2d", fg="white").grid(row=3, column=2, sticky="e", padx=5)
-        race_cb = ttk.Combobox(win,
+        tk.Label(content, text="Race:", bg="#2d2d2d", fg="white").grid(row=3, column=2, sticky="e", padx=5)
+        race_cb = ttk.Combobox(content,
                                values=["Dark African American", "Light African American", "Medium African American",
                                        "White", "Pacific Asian Islander", "Asian", "Indian", "Spanish"], width=15)
-        race_cb.set(data[10])
+        race_cb.set(data[10]);
         race_cb.grid(row=3, column=3, padx=5)
+        tk.Label(content, text="Dev Trait:", bg="#2d2d2d", fg="white").grid(row=3, column=6, sticky="e", padx=5)
+        tk.Label(content, text=data[15], font=("Arial", 10, "bold"), bg="#2d2d2d", fg="#FFD700").grid(row=3, column=7,
+                                                                                                      sticky="w",
+                                                                                                      padx=5)
 
-        tk.Label(win, text="App:", bg="#2d2d2d", fg="#ccc").grid(row=4, column=0, sticky="e")
-        app_e = tk.Entry(win, width=40);
+        tk.Label(content, text="App:", bg="#2d2d2d", fg="#ccc").grid(row=4, column=0, sticky="e")
+        app_e = tk.Entry(content, width=40);
         app_e.insert(0, data[11]);
         app_e.grid(row=4, column=1, columnspan=3)
-        tk.Label(win, text="Equip:", bg="#2d2d2d", fg="#ccc").grid(row=5, column=0, sticky="e")
-        eq_e = tk.Entry(win, width=40);
+        tk.Label(content, text="Equip:", bg="#2d2d2d", fg="#ccc").grid(row=5, column=0, sticky="e")
+        eq_e = tk.Entry(content, width=40);
         eq_e.insert(0, data[12]);
         eq_e.grid(row=5, column=1, columnspan=3)
 
-        tk.Label(win, text="-- Attributes --", bg="#2d2d2d", fg="#00bfff").grid(row=6, columnspan=4, pady=5)
+        tk.Label(content, text="-- Attributes --", bg="#2d2d2d", fg="#00bfff").grid(row=6, columnspan=4, pady=5)
         add("Speed", data[17], 7, 0);
-        add("Accel", data[18], 7, 2)
+        add("Accel", data[18], 7, 2);
         add("Agility", data[19], 8, 0);
         add("Strength", data[20], 8, 2)
         add("Stamina", data[21], 9, 0);
-        add("Awareness", data[22], 9, 2)
+        add("Awareness", data[22], 9, 2);
         add("Injury", data[23], 10, 0)
 
-        skills = json.loads(data[24])
-        s_inputs = {}
+        skills = json.loads(data[24]);
+        s_inputs = {};
         r = 11
         for k, v in skills.items():
-            tk.Label(win, text=k, bg="#2d2d2d", fg="#888").grid(row=r, column=0, sticky="e")
-            e = tk.Entry(win, width=5);
+            tk.Label(content, text=k, bg="#2d2d2d", fg="#888").grid(row=r, column=0, sticky="e")
+            e = tk.Entry(content, width=5);
             e.insert(0, str(v));
-            e.grid(row=r, column=1, sticky="w")
+            e.grid(row=r, column=1, sticky="w");
             s_inputs[k] = e;
             r += 1
 
         def save():
             try:
-                upd_s = {k: int(v.get()) for k, v in s_inputs.items()}
+                upd_s = {k: int(v.get()) for k, v in s_inputs.items()};
                 avg = sum(upd_s.values()) / len(upd_s)
                 ovr = int((int(inputs['Speed'].get()) + int(inputs['Awareness'].get()) + avg) / 3)
-                upd = {
-                    'name': inputs['Name'].get(), 'school': inputs['School'].get(),
-                    'height': inputs['Height'].get(), 'weight': int(inputs['Weight'].get()),
-                    'jersey_num': int(inputs['Jersey'].get()), 'race': race_cb.get(),
-                    'app_notes': app_e.get(), 'equip_notes': eq_e.get(),
-                    'ovr': ovr,
-                    'speed': int(inputs['Speed'].get()), 'accel': int(inputs['Accel'].get()),
-                    'agi': int(inputs['Agility'].get()), 'str': int(inputs['Strength'].get()),
-                    'stam': int(inputs['Stamina'].get()), 'awr': int(inputs['Awareness'].get()),
-                    'inj': int(inputs['Injury'].get()), 'skills': upd_s,
-                    'logo': data[26]
-                }
-                self.db.update_player(pid, upd)
+                upd = {'name': inputs['Name'].get(), 'school': inputs['School'].get(), 'height': inputs['Height'].get(),
+                       'weight': int(inputs['Weight'].get()), 'jersey_num': int(inputs['Jersey'].get()),
+                       'race': race_cb.get(),
+                       'app_notes': app_e.get(), 'equip_notes': eq_e.get(), 'ovr': ovr,
+                       'speed': int(inputs['Speed'].get()),
+                       'accel': int(inputs['Accel'].get()), 'agi': int(inputs['Agility'].get()),
+                       'str': int(inputs['Strength'].get()),
+                       'stam': int(inputs['Stamina'].get()), 'awr': int(inputs['Awareness'].get()),
+                       'inj': int(inputs['Injury'].get()),
+                       'skills': upd_s, 'logo': data[26], 'portrait': new_portrait_var.get(), 'dev_trait': data[15]}
+                self.db.update_player(pid, upd);
                 messagebox.showinfo("Success", "Updated!", parent=win);
                 win.destroy();
                 self.show_roster_screen()
-            except:
-                messagebox.showerror("Error", "Check stats", parent=win)
+            except Exception as e:
+                messagebox.showerror("Error", f"Check stats: {e}", parent=win)
 
-        tk.Button(win, text="Save Changes", command=save, bg="#28a745", fg="white").grid(row=r + 1, columnspan=4,
-                                                                                         pady=15)
+        tk.Button(content, text="Save Changes", command=save, bg="#28a745", fg="white").grid(row=r + 1, columnspan=4,
+                                                                                             pady=15)
+
+        def save_and_recalc():
+            try:
+                new_raw = {'draft_year': data[1], 'name': inputs['Name'].get(), 'pos': data[3],
+                           'school': inputs['School'].get(),
+                           'class': data[5], 'height': inputs['Height'].get(), 'weight': int(inputs['Weight'].get()),
+                           'jersey': int(inputs['Jersey'].get()), 'race': race_cb.get(), 'equip': eq_e.get(),
+                           'logo': data[26],
+                           'proj_round': data[13], 'speed': int(inputs['Speed'].get()),
+                           'accel': int(inputs['Accel'].get()),
+                           'agi': int(inputs['Agility'].get()), 'str': int(inputs['Strength'].get()),
+                           'stam': int(inputs['Stamina'].get()),
+                           'awr': int(inputs['Awareness'].get()), 'inj': int(inputs['Injury'].get()),
+                           'skills': {k: int(v.get()) for k, v in s_inputs.items()},
+                           'is_long_hair': "Long Hair" in app_e.get(), 'is_locs': "Locs" in app_e.get(),
+                           'is_beard': "Beard" in app_e.get(),
+                           'portrait': new_portrait_var.get()}
+                final = self.engine.convert_stats(new_raw)
+                self.db.update_player(pid, final);
+                messagebox.showinfo("Success", f"Recalculated!\nNew Trait: {final['dev_trait']}", parent=win);
+                win.destroy();
+                self.show_roster_screen()
+            except Exception as e:
+                messagebox.showerror("Error", f"Check stats: {e}", parent=win)
+
+        tk.Button(content, text="Save & Recalculate", command=save_and_recalc, bg="#28a745", fg="white").grid(row=r + 2,
+                                                                                                              columnspan=4,
+                                                                                                              pady=5)
 
     def clear_container(self):
         for w in self.container.winfo_children(): w.destroy()
