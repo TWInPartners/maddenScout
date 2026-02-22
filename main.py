@@ -995,6 +995,10 @@ class MaddenScoutApp(tk.Tk):
         pos_menu = tk.OptionMenu(gf, self.pos_var, *self.engine.pos_config.keys())
         pos_menu.grid(row=1, column=1)
 
+        tk.Label(gf, text="Jersey #:", bg="#1e1e1e", fg="white").grid(row=2, column=0)
+        self.jersey_var = tk.Entry(gf, width=8)
+        self.jersey_var.grid(row=2, column=1)
+
         tk.Label(gf, text="Archetype:", bg="#1e1e1e", fg="#f0ad4e").grid(row=1, column=2)
         self.arch_var = tk.StringVar()
         self.arch_cb = ttk.Combobox(gf, textvariable=self.arch_var, width=15)
@@ -1008,23 +1012,23 @@ class MaddenScoutApp(tk.Tk):
         self.pos_var.trace_add("write", update_archetypes)
         update_archetypes()  # Init
 
-        tk.Label(gf, text="Class:", bg="#1e1e1e", fg="white").grid(row=2, column=0);
+        tk.Label(gf, text="Class:", bg="#1e1e1e", fg="white").grid(row=2, column=2);
         self.cls_var = tk.StringVar(value="JR");
-        tk.OptionMenu(gf, self.cls_var, "FR", "SO", "JR", "SR").grid(row=2, column=1)
-        tk.Label(gf, text="Height:", bg="#1e1e1e", fg="#ccc").grid(row=2, column=2);
+        tk.OptionMenu(gf, self.cls_var, "SO(RS)", "JR", "JR(RS)", "SR", "SR(RS)").grid(row=2, column=3)
+        tk.Label(gf, text="Height:", bg="#1e1e1e", fg="#ccc").grid(row=3, column=2);
         self.ht_e = tk.Entry(gf, width=8);
-        self.ht_e.grid(row=2, column=3)
+        self.ht_e.grid(row=3, column=3)
 
         tk.Label(gf, text="Weight:", bg="#1e1e1e", fg="#ccc").grid(row=3, column=0);
         self.wt_e = tk.Entry(gf, width=8);
         self.wt_e.grid(row=3, column=1)
-        tk.Label(gf, text="Round:", bg="#1e1e1e", fg="#f0ad4e").grid(row=3, column=2);
+        tk.Label(gf, text="Round:", bg="#1e1e1e", fg="#f0ad4e").grid(row=4, column=2);
         self.rd_var = tk.StringVar(value="1st Round");
-        tk.OptionMenu(gf, self.rd_var, "1st Round", "2nd Round", "3rd Round", "UDFA").grid(row=3, column=3)
+        tk.OptionMenu(gf, self.rd_var, "1st Round", "2nd Round", "3rd Round", "UDFA").grid(row=4, column=3)
 
         tk.Label(gf, text="Race:", bg="#1e1e1e", fg="#ccc").grid(row=4, column=0);
         self.race_var = tk.StringVar(value="Dark African American");
-        tk.OptionMenu(gf, self.race_var, "Dark African American", "White", "Light African American").grid(row=4,
+        tk.OptionMenu(gf, self.race_var, "Dark African American", "Medium African American", "Light African American", "White", "Asian", "Spanish").grid(row=4,
                                                                                                           column=1)
 
         tk.Button(self.container, text="Next ->", command=self.show_stats_entry, bg="#007acc", fg="white").pack(pady=15)
@@ -1037,7 +1041,7 @@ class MaddenScoutApp(tk.Tk):
             'weight': self.wt_e.get(),
             'proj_round': self.rd_var.get(), 'race': self.race_var.get(), 'logo': self.current_logo_path,
             'portrait': self.current_portrait_path,
-            'jersey': '0', 'equip': '', 'archetype': self.arch_var.get()
+            'jersey': self.jersey_var.get(), 'equip': '', 'archetype': self.arch_var.get()
         }
 
         for w in self.container.winfo_children(): w.destroy()
@@ -1072,7 +1076,8 @@ class MaddenScoutApp(tk.Tk):
             c += 2;
             if c > 2: c = 0; r += 1
 
-        tk.Button(self.container, text="Generate", command=self.finalize_player, bg="#28a745", fg="white").pack(pady=20)
+        tk.Button(self.container, text="Generate", command=self.process_player, bg="#28a745", fg="white").pack(pady=20)
+        return None
 
     def show_stats_screen(self):
         if not self.name_entry.get(): return messagebox.showerror("Error", "Name required")
@@ -1103,7 +1108,7 @@ class MaddenScoutApp(tk.Tk):
             e.grid(row=i, column=1)
             self.base_entries[s] = e
 
-        tk.Label(sf, text="-- CFB 25 Ratings --", bg="#1e1e1e", fg="#569cd6").pack(pady=10)
+        tk.Label(sf, text="-- CFB Ratings --", bg="#1e1e1e", fg="#569cd6").pack(pady=10)
         skf = tk.Frame(sf, bg="#1e1e1e");
         skf.pack()
         self.skill_entries = {}
@@ -1121,7 +1126,7 @@ class MaddenScoutApp(tk.Tk):
         b = tk.Frame(self.container, bg="#1e1e1e");
         b.pack(pady=10)
         tk.Button(b, text="Back", command=self.show_setup_screen).pack(side="left", padx=10)
-        tk.Button(b, text="Generate Prospect", command=self.process_player, bg="#28a745", fg="white").pack(side="left")
+        tk.Button(b, text="Generate Prospect", command=self.process_player(), bg="#28a745", fg="white").pack(side="left")
 
     def process_player(self):
         try:

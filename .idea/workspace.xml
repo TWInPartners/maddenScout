@@ -4,9 +4,10 @@
     <option name="autoReloadType" value="SELECTIVE" />
   </component>
   <component name="ChangeListManager">
-    <list default="true" id="6a883408-d8e5-4d22-99e3-df61339e1249" name="Changes" comment="bugFixes and updated creation mode so that text was visable. Also update csv import so that the app only takes what it needs and ignores everything else. Also updated RookieEngine Logic.">
+    <list default="true" id="6a883408-d8e5-4d22-99e3-df61339e1249" name="Changes" comment="Gemini re-write.">
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/main.py" beforeDir="false" afterPath="$PROJECT_DIR$/main.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/scout_config.json" beforeDir="false" afterPath="$PROJECT_DIR$/scout_config.json" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
@@ -16,7 +17,7 @@
   <component name="Git.Settings">
     <option name="RECENT_BRANCH_BY_REPOSITORY">
       <map>
-        <entry key="$PROJECT_DIR$" value="Bug-Fix-2" />
+        <entry key="$PROJECT_DIR$" value="Gemini" />
       </map>
     </option>
     <option name="RECENT_GIT_ROOT_PATH" value="$PROJECT_DIR$" />
@@ -115,7 +116,15 @@
       <option name="project" value="LOCAL" />
       <updated>1770632473727</updated>
     </task>
-    <option name="localTasksCounter" value="6" />
+    <task id="LOCAL-00006" summary="bugFixes and updated RookieEngine Logic.">
+      <option name="closed" value="true" />
+      <created>1771516393182</created>
+      <option name="number" value="00006" />
+      <option name="presentableId" value="LOCAL-00006" />
+      <option name="project" value="LOCAL" />
+      <updated>1771516393182</updated>
+    </task>
+    <option name="localTasksCounter" value="7" />
     <servers />
   </component>
   <component name="Vcs.Log.Tabs.Properties">
@@ -134,6 +143,7 @@
     <MESSAGE value="Current bug when attempting to process the player." />
     <MESSAGE value="bugFixes and creation mode added" />
     <MESSAGE value="bugFixes and updated creation mode so that text was visable. Also update csv import so that the app only takes what it needs and ignores everything else. Also updated RookieEngine Logic." />
-    <option name="LAST_COMMIT_MESSAGE" value="bugFixes and updated creation mode so that text was visable. Also update csv import so that the app only takes what it needs and ignores everything else. Also updated RookieEngine Logic." />
+    <MESSAGE value="bugFixes and updated RookieEngine Logic." />
+    <option name="LAST_COMMIT_MESSAGE" value="bugFixes and updated RookieEngine Logic." />
   </component>
 </project>
