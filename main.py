@@ -1126,7 +1126,7 @@ class MaddenScoutApp(tk.Tk):
         b = tk.Frame(self.container, bg="#1e1e1e");
         b.pack(pady=10)
         tk.Button(b, text="Back", command=self.show_setup_screen).pack(side="left", padx=10)
-        tk.Button(b, text="Generate Prospect", command=self.process_player(), bg="#28a745", fg="white").pack(side="left")
+        tk.Button(b, text="Generate Prospect", command=self.process_player, bg="#28a745", fg="white").pack(side="left")
 
     def process_player(self):
         try:
