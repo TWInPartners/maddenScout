@@ -284,7 +284,7 @@ class RookieEngine:
             age_bonus = (age - 20) * 0.015
             penalty += age_bonus
 
-        if outcome_tag == "BUST": penalty -= 0.10
+        if outcome_tag == "BUST": penalty -= 0.12
         elif outcome_tag == "GENERATIONAL": penalty += 0.08
         elif outcome_tag == "GEM": penalty += 0.05
         elif outcome_tag == "SLEEPER": penalty += 0.03
@@ -959,9 +959,15 @@ class MaddenScoutApp(tk.Tk):
 
         def update_logo(path):
             if HAS_IMG_LIBS and os.path.exists(path):
-                img = ImageTk.PhotoImage(Image.open(path).resize((80, 80)));
-                self.logo_lbl.config(image=img);
-                self.logo_lbl.image = img;
+                # Open and convert to RGBA to ensure transparency is handled
+                img = Image.open(path).convert("RGBA")
+
+                # Calculate aspect ratio to prevent squishing
+                img.thumbnail((120, 120), Image.Resampling.LANCZOS)
+
+                photo = ImageTk.PhotoImage(img)
+                self.logo_lbl.config(image=photo, width=120, height=120);
+                self.logo_lbl.image = photo
                 self.current_logo_path = path
 
         def upload_pic():
@@ -977,7 +983,7 @@ class MaddenScoutApp(tk.Tk):
         gf = tk.LabelFrame(self.container, text="Bio", bg="#1e1e1e", fg="#4cd137");
         gf.pack(padx=20, pady=10)
         self.logo_lbl = tk.Label(gf, bg="#222", width=10, height=5);
-        self.logo_lbl.grid(row=0, column=4, rowspan=2, padx=10)
+        self.logo_lbl.grid(row=0, column=4, rowspan=3, padx=15, sticky="nsew")
         self.port_lbl = tk.Label(gf, text="No Img", bg="#222", fg="#555", width=10, height=5);
         self.port_lbl.grid(row=2, column=4, rowspan=2, padx=10)
         tk.Button(gf, text="Upload", command=upload_pic, bg="#333", fg="white").grid(row=4, column=4)
@@ -1015,6 +1021,10 @@ class MaddenScoutApp(tk.Tk):
         tk.Label(gf, text="Class:", bg="#1e1e1e", fg="white").grid(row=2, column=2);
         self.cls_var = tk.StringVar(value="JR");
         tk.OptionMenu(gf, self.cls_var, "SO(RS)", "JR", "JR(RS)", "SR", "SR(RS)").grid(row=2, column=3)
+        tk.Label(gf, text="College OVR:", bg="#1e1e1e", fg="#4cd137").grid(row=2, column=7)
+        self.college_ovr_e = tk.Entry(gf, width=8)
+        self.college_ovr_e.insert(0, "75")
+        self.college_ovr_e.grid(row=2, column=8)
         tk.Label(gf, text="Height:", bg="#1e1e1e", fg="#ccc").grid(row=3, column=2);
         self.ht_e = tk.Entry(gf, width=8);
         self.ht_e.grid(row=3, column=3)
@@ -1037,7 +1047,7 @@ class MaddenScoutApp(tk.Tk):
         if not self.name_e.get(): return messagebox.showerror("Error", "Name required")
         self.raw_inputs = {
             'draft_year': self.draft_year_var.get(), 'name': self.name_e.get(), 'school': self.school_e.get(),
-            'pos': self.pos_var.get(), 'class': self.cls_var.get(), 'height': self.ht_e.get(),
+            'pos': self.pos_var.get(), 'class': self.cls_var.get(), 'ovr': self.college_ovr_e.get(), 'height': self.ht_e.get(),
             'weight': self.wt_e.get(),
             'proj_round': self.rd_var.get(), 'race': self.race_var.get(), 'logo': self.current_logo_path,
             'portrait': self.current_portrait_path,
@@ -1207,6 +1217,7 @@ class MaddenScoutApp(tk.Tk):
             # If current OVR in DB matcches the raw College OVR in JSON,
             # it means we haven't run the Madden conversion.
             college_ovr = int(raw_data.get('ovr', 0))
+            is_elite = college_ovr >=96
 
             skills_in_db = json.loads(p[24]) if p[24] else {}
 
@@ -1257,6 +1268,9 @@ class MaddenScoutApp(tk.Tk):
 
                 iid = tree.insert("", "end", values=(icon, i + 1, r[2], r[3], r[13], r[16]), tags=(tag,))
                 self.checklist_data[iid] = {"id": r[0], "created": r[25]}
+
+                display_name = f"⭐ {r[2]}" if is_elite else r[2]
+                iid = tree.insert("", "end", values=(icon, i + 1, display_name, r[3], r[13], r[16]), tags=(tag,))
 
             tree.tag_configure("top5", foreground="#b8860b", font=("Arial", 10, "bold"))
             tree.tag_configure("done", foreground="gray")
