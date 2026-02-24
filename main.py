@@ -1140,15 +1140,40 @@ class MaddenScoutApp(tk.Tk):
 
     def process_player(self):
         try:
-            raw = self.scout_data.copy()
-            raw['speed'] = self.base_entries['Speed'].get()
-            raw['accel'] = self.base_entries['Acceleration'].get()
-            raw['agi'] = self.base_entries['Agility'].get()
-            raw['str'] = self.base_entries['Strength'].get()
-            raw['stam'] = self.base_entries['Stamina'].get()
-            raw['awr'] = self.base_entries['Awareness'].get()
-            raw['inj'] = self.base_entries['Injury'].get()
-            raw['skills'] = {k: v.get() for k, v in self.skill_entries.items()}
+            # Use scout_data if coming from show_stats_screen, else raw_inputs
+            if hasattr(self, 'scout_data'):
+                raw = self.scout_data.copy()
+                # Check which entry set to use
+                if hasattr(self, 'base_entries'):
+                    raw['speed'] = self.base_entries['Speed'].get()
+                    raw['accel'] = self.base_entries['Acceleration'].get()
+                    raw['agi'] = self.base_entries['Agility'].get()
+                    raw['str'] = self.base_entries['Strength'].get()
+                    raw['stam'] = self.base_entries['Stamina'].get()
+                    raw['awr'] = self.base_entries['Awareness'].get()
+                    raw['inj'] = self.base_entries['Injury'].get()
+                    raw['skills'] = {k: v.get() for k, v in self.skill_entries.items()}
+                else:
+                    # Fallback for show_stats_entry
+                    raw['speed'] = self.stat_entries['Speed'].get()
+                    raw['accel'] = self.stat_entries['Acceleration'].get()
+                    raw['agi'] = self.stat_entries['Agility'].get()
+                    raw['str'] = self.stat_entries['Strength'].get()
+                    raw['stam'] = self.stat_entries['Stamina'].get()
+                    raw['awr'] = self.stat_entries['Awareness'].get()
+                    raw['inj'] = "85" # Default or from somewhere else
+                    raw['skills'] = {k: v.get() for k, v in self.stat_entries.items() if k not in ['Speed', 'Acceleration', 'Agility', 'Strength', 'Stamina', 'Awareness']}
+            else:
+                raw = self.raw_inputs.copy()
+                raw['speed'] = self.stat_entries['Speed'].get()
+                raw['accel'] = self.stat_entries['Acceleration'].get()
+                raw['agi'] = self.stat_entries['Agility'].get()
+                raw['str'] = self.stat_entries['Strength'].get()
+                raw['stam'] = self.stat_entries['Stamina'].get()
+                raw['awr'] = self.stat_entries['Awareness'].get()
+                raw['inj'] = "85"
+                raw['skills'] = {k: v.get() for k, v in self.stat_entries.items() if k not in ['Speed', 'Acceleration', 'Agility', 'Strength', 'Stamina', 'Awareness']}
+
             final = self.engine.convert_stats(raw)
             self.db.save_player(final)
             messagebox.showinfo("Success",
