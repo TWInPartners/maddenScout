@@ -311,8 +311,10 @@ class RookieEngine:
         return max(55, final_ovr)
 
     def convert_stats(self, raw, existing_dev=None):
-        tag, luck_mod = self.determine_draft_outcome(raw['proj_round'])
-        round_modifier = self.get_round_modifier(raw['proj_round'])
+        # Default to UDFA if projected round is missing
+        proj_round = raw.get('proj_round') or raw.get('projected_round', 'UDFA')
+        tag, luck_mod = self.determine_draft_outcome(proj_round)
+        round_modifier = self.get_round_modifier(proj_round)
 
         # --- ARCHETYPE-BASED GENERATION ---
         if 'skills' not in raw or not isinstance(raw['skills'], dict): raw['skills'] = {}
