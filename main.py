@@ -395,12 +395,12 @@ class RookieEngine:
         madden = {
             'draft_year': raw['draft_year'], 'name': raw['name'], 'pos': raw['pos'], 'school': raw['school'],
             'class': raw['class'], 'age': age, 'height': raw['height'], 'weight': p_weight,
-            'jersey_num': int(raw['jersey', 0]), 'race': raw['race'], 'app_notes': raw.get('app_notes', ''),
+            'jersey_num': int(raw.get('jersey', 0)), 'race': raw['race'], 'app_notes': raw.get('app_notes', ''),
             'equip_notes': raw['equip'], 'logo': raw.get('logo', ''), 'portrait': raw.get('portrait', ''),
             'projected_round': raw['proj_round'], 'draft_grade_tag': tag, 'dev_trait': final_dev,
             'speed': final_spd, 'accel': final_acc, 'agi': final_agi, 'str': final_str,
             'stam': final_stm, 'awr': final_awr, 'inj': final_inj, 'ovr': final_ovr, 'skills': skill_dict,
-            'raw_data': raw
+            'raw_data': raw, 'archetype': raw.get('archetype', 'Balanced'),
         }
         return madden
 
@@ -447,7 +447,7 @@ class DraftClassDB:
             VALUES (:draft_year, :name, :pos, :school, :class, :age, :height, :weight, :jersey_num, :race, 
                     :app_notes, :equip_notes, :projected_round, :draft_grade_tag, :dev_trait, :ovr, 
                     :speed, :accel, :agi, :str, :stam, :awr, :inj, :skills_json, 0, :logo, :portrait, :raw, :archetype)
-        """, {**data, 'skills_json': skills_str, 'raw': raw_str})
+        """, {**data, 'skills_json': skills_str, 'raw': raw_str, 'archetype': data.get('archetype', 'Balanced')})
         self.conn.commit()
 
     def update_player(self, player_id, data):
@@ -1036,7 +1036,7 @@ class MaddenScoutApp(tk.Tk):
         self.wt_e.grid(row=3, column=1)
         tk.Label(gf, text="Round:", bg="#1e1e1e", fg="#f0ad4e").grid(row=4, column=2);
         self.rd_var = tk.StringVar(value="1st Round");
-        tk.OptionMenu(gf, self.rd_var, "1st Round", "2nd Round", "3rd Round", "UDFA").grid(row=4, column=3)
+        tk.OptionMenu(gf, self.rd_var, "1st Round", "2nd Round", "3rd Round", "4th Round", "5th Round", "6th Round", "7th Round", "UDFA").grid(row=4, column=3)
 
         tk.Label(gf, text="Race:", bg="#1e1e1e", fg="#ccc").grid(row=4, column=0);
         self.race_var = tk.StringVar(value="Dark African American");
@@ -1143,46 +1143,46 @@ class MaddenScoutApp(tk.Tk):
     def process_player(self):
         try:
             # Use scout_data if coming from show_stats_screen, else raw_inputs
-            if hasattr(self, 'scout_data'):
+            if hasattr(self, 'scout_data') and self.scout_data:
                 raw = self.scout_data.copy()
-                # Check which entry set to use
-                if hasattr(self, 'base_entries'):
-                    raw['speed'] = self.base_entries['Speed'].get()
-                    raw['accel'] = self.base_entries['Acceleration'].get()
-                    raw['agi'] = self.base_entries['Agility'].get()
-                    raw['str'] = self.base_entries['Strength'].get()
-                    raw['stam'] = self.base_entries['Stamina'].get()
-                    raw['awr'] = self.base_entries['Awareness'].get()
-                    raw['inj'] = self.base_entries['Injury'].get()
-                    raw['skills'] = {k: v.get() for k, v in self.skill_entries.items()}
-                else:
-                    # Fallback for show_stats_entry
-                    raw['speed'] = self.stat_entries['Speed'].get()
-                    raw['accel'] = self.stat_entries['Acceleration'].get()
-                    raw['agi'] = self.stat_entries['Agility'].get()
-                    raw['str'] = self.stat_entries['Strength'].get()
-                    raw['stam'] = self.stat_entries['Stamina'].get()
-                    raw['awr'] = self.stat_entries['Awareness'].get()
-                    raw['inj'] = "85" # Default or from somewhere else
-                    raw['skills'] = {k: v.get() for k, v in self.stat_entries.items() if k not in ['Speed', 'Acceleration', 'Agility', 'Strength', 'Stamina', 'Awareness']}
             else:
                 raw = self.raw_inputs.copy()
-                raw['speed'] = self.stat_entries['Speed'].get()
-                raw['accel'] = self.stat_entries['Acceleration'].get()
-                raw['agi'] = self.stat_entries['Agility'].get()
-                raw['str'] = self.stat_entries['Strength'].get()
-                raw['stam'] = self.stat_entries['Stamina'].get()
-                raw['awr'] = self.stat_entries['Awareness'].get()
-                raw['inj'] = "85"
-                raw['skills'] = {k: v.get() for k, v in self.stat_entries.items() if k not in ['Speed', 'Acceleration', 'Agility', 'Strength', 'Stamina', 'Awareness']}
 
+            if 'class' not in raw and hasattr(self, 'cls_var'):
+                raw['class'] = self.cls_var.get()
+            if 'weight' not in raw and hasattr(self, 'wt_e'):
+                raw['weight'] = self.wt_e.get()
+            if 'ovr' not in raw and hasattr(self, 'college_ovr_e'):
+                raw['ovr'] = self.college_ovr_e.get()
+            if 'jersey' not in raw and hasattr(self, 'jersey_var'):
+                raw['jersey'] = self.jersey_var.get()
+            if 'archetype' not in raw and hasattr(self, 'arch_var'):
+                raw['archetype'] = self.arch_var.get()
+
+            # 3. Map core physicals from the UI entries
+            # Use safe get() to avoid crashes if an entry is missing
+            raw['speed'] = self.stat_entries.get('Speed', tk.Entry()).get() or "80"
+            raw['accel'] = self.stat_entries.get('Acceleration', tk.Entry()).get() or "80"
+            raw['agi'] = self.stat_entries.get('Agility', tk.Entry()).get() or "80"
+            raw['str'] = self.stat_entries.get('Strength', tk.Entry()).get() or "70"
+            raw['stam'] = self.stat_entries.get('Stamina', tk.Entry()).get() or "80"
+            raw['awr'] = self.stat_entries.get('Awareness', tk.Entry()).get() or "60"
+            raw['inj'] = self.stat_entries.get('Injury', tk.Entry()).get() or "85"
+
+            # 4. Filter positional skills
+            core_keys = ['Speed', 'Acceleration', 'Agility', 'Strength', 'Stamina', 'Awareness', 'Injury']
+            raw['skills'] = {k: v.get() for k, v in self.stat_entries.items() if k not in core_keys}
+
+            # 5. Run the conversion and save
             final = self.engine.convert_stats(raw)
             self.db.save_player(final)
-            messagebox.showinfo("Success",
-                                f"Drafted {final['name']}\nOVR: {final['ovr']}\nOutcome: {final['draft_grade_tag']}")
+
+            messagebox.showinfo("Success", f"Drafted {final['name']}\nOVR: {final['ovr']}")
             self.show_setup_screen()
-        except ValueError:
-            messagebox.showerror("Error", "Check numeric fields.")
+
+        except Exception as e:
+            traceback.print_exc()  # Useful for debugging in the console
+            messagebox.showerror("Error", f"Failed to generate player: {str(e)}")
 
     def show_creation_mode(self):
         self.current_screen_name = "creation"
