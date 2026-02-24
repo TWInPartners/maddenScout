@@ -318,7 +318,7 @@ class RookieEngine:
 
         # --- ARCHETYPE-BASED GENERATION ---
         if 'skills' not in raw or not isinstance(raw['skills'], dict): raw['skills'] = {}
-        pos = raw['pos']
+        pos = raw.get('pos') or raw.get('position', 'QB')
         required_stats = self.pos_config.get(pos, [])
 
         # Use raw archetype directly (No translation!)
