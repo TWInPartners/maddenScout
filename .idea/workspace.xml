@@ -6,7 +6,6 @@
   <component name="ChangeListManager">
     <list default="true" id="6a883408-d8e5-4d22-99e3-df61339e1249" name="Changes" comment="Gemini re-write.">
       <change beforePath="$PROJECT_DIR$/madden_draft_v17.db" beforeDir="false" afterPath="$PROJECT_DIR$/madden_draft_v17.db" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/main.py" beforeDir="false" afterPath="$PROJECT_DIR$/main.py" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
@@ -16,7 +15,7 @@
   <component name="Git.Settings">
     <option name="RECENT_BRANCH_BY_REPOSITORY">
       <map>
-        <entry key="$PROJECT_DIR$" value="master" />
+        <entry key="$PROJECT_DIR$" value="c6998392685e90418cd8e2a42ad5563eacfc11a5" />
       </map>
     </option>
     <option name="RECENT_GIT_ROOT_PATH" value="$PROJECT_DIR$" />
@@ -47,7 +46,7 @@
     "Python.main.executor": "Run",
     "RunOnceActivity.ShowReadmeOnStart": "true",
     "RunOnceActivity.git.unshallow": "true",
-    "git-widget-placeholder": "8965ff68",
+    "git-widget-placeholder": "c6998392",
     "last_opened_file_path": "C:/Users/Admin/PycharmProjects/PythonProject/Madden Draft Class Converter",
     "settings.editor.selected.configurable": "ml.llm.LLMConfigurable"
   }

@@ -1070,7 +1070,7 @@ class MaddenScoutApp(tk.Tk):
         for s in ['Speed', 'Acceleration', 'Agility', 'Strength', 'Stamina', 'Awareness']:
             tk.Label(sf, text=s, bg="#1e1e1e", fg="white").grid(row=r, column=c, sticky="e")
             e = tk.Entry(sf, width=5);
-            e.insert(0, "80");
+            e.insert(0, "0");
             e.grid(row=r, column=c + 1);
             self.stat_entries[s] = e
             c += 2;
@@ -1082,7 +1082,7 @@ class MaddenScoutApp(tk.Tk):
         for s in self.engine.pos_config.get(self.raw_inputs['pos'], []):
             tk.Label(sf, text=s, bg="#1e1e1e", fg="#888").grid(row=r, column=c, sticky="e")
             e = tk.Entry(sf, width=5);
-            e.insert(0, "75");
+            e.insert(0, "0");
             e.grid(row=r, column=c + 1);
             self.stat_entries[s] = e
             c += 2;
