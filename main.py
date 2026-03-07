@@ -1142,38 +1142,45 @@ class MaddenScoutApp(tk.Tk):
 
     def process_player(self):
         try:
-            # Use scout_data if coming from show_stats_screen, else raw_inputs
+            # Determine which flow we're in (show_stats_screen or show_stats_entry)
             if hasattr(self, 'scout_data') and self.scout_data:
                 raw = self.scout_data.copy()
+                use_base_entries = hasattr(self, 'base_entries') and self.base_entries
+                entry_dict = self.base_entries if use_base_entries else self.stat_entries
+                skill_dict = self.skill_entries if use_base_entries else self.stat_entries
             else:
-                raw = self.raw_inputs.copy()
+                raw = self.raw_inputs.copy() if hasattr(self, 'raw_inputs') else {}
+                entry_dict = self.stat_entries if hasattr(self, 'stat_entries') else {}
+                skill_dict = self.stat_entries if hasattr(self, 'stat_entries') else {}
 
-            if 'class' not in raw and hasattr(self, 'cls_var'):
-                raw['class'] = self.cls_var.get()
-            if 'weight' not in raw and hasattr(self, 'wt_e'):
-                raw['weight'] = self.wt_e.get()
-            if 'ovr' not in raw and hasattr(self, 'college_ovr_e'):
-                raw['ovr'] = self.college_ovr_e.get()
-            if 'jersey' not in raw and hasattr(self, 'jersey_var'):
-                raw['jersey'] = self.jersey_var.get()
-            if 'archetype' not in raw and hasattr(self, 'arch_var'):
-                raw['archetype'] = self.arch_var.get()
+            # Map core physicals from the appropriate entry dict
+            def safe_get(d, key, default="80"):
+                if key in d:
+                    try:
+                        return d[key].get() or default
+                    except:
+                        return default
+                return default
 
-            # 3. Map core physicals from the UI entries
-            # Use safe get() to avoid crashes if an entry is missing
-            raw['speed'] = self.stat_entries.get('Speed', tk.Entry()).get() or "80"
-            raw['accel'] = self.stat_entries.get('Acceleration', tk.Entry()).get() or "80"
-            raw['agi'] = self.stat_entries.get('Agility', tk.Entry()).get() or "80"
-            raw['str'] = self.stat_entries.get('Strength', tk.Entry()).get() or "70"
-            raw['stam'] = self.stat_entries.get('Stamina', tk.Entry()).get() or "80"
-            raw['awr'] = self.stat_entries.get('Awareness', tk.Entry()).get() or "60"
-            raw['inj'] = self.stat_entries.get('Injury', tk.Entry()).get() or "85"
+            raw['speed'] = safe_get(entry_dict, 'Speed', "80")
+            raw['accel'] = safe_get(entry_dict, 'Acceleration', "80")
+            raw['agi'] = safe_get(entry_dict, 'Agility', "80")
+            raw['str'] = safe_get(entry_dict, 'Strength', "70")
+            raw['stam'] = safe_get(entry_dict, 'Stamina', "80")
+            raw['awr'] = safe_get(entry_dict, 'Awareness', "60")
+            raw['inj'] = safe_get(entry_dict, 'Injury', "85")
 
-            # 4. Filter positional skills
-            core_keys = ['Speed', 'Acceleration', 'Agility', 'Strength', 'Stamina', 'Awareness', 'Injury']
-            raw['skills'] = {k: v.get() for k, v in self.stat_entries.items() if k not in core_keys}
+            # Filter positional skills
+            core_keys = {'Speed', 'Acceleration', 'Agility', 'Strength', 'Stamina', 'Awareness', 'Injury'}
+            raw['skills'] = {}
+            for k, v in skill_dict.items():
+                if k not in core_keys:
+                    try:
+                        raw['skills'][k] = v.get()
+                    except:
+                        raw['skills'][k] = "75"
 
-            # 5. Run the conversion and save
+            # Run the conversion and save
             final = self.engine.convert_stats(raw)
             self.db.save_player(final)
 
