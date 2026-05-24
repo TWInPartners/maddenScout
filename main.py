@@ -28,51 +28,219 @@ DB_NAME = "madden_draft_v18.db"
 # --- CFB 26 KEY ATTRIBUTES PER POSITION (what the user inputs) ---
 # These are the attributes shown on the player card in CFB 26
 CFB_INPUT_ATTRIBUTES = {
-    'QB':  ['Speed', 'Acceleration', 'Agility', 'Change of Direction', 'Strength', 'Throw Power',
-            'Short Acc', 'Med Acc', 'Deep Acc', 'Throw on Run', 'Break Sack',
-            'Play Action', 'Awareness'],
-    'HB':  ['Speed', 'Acceleration', 'Agility', 'Change of Direction', 'Strength', 'Carrying',
-            'Trucking', 'Elusiveness', 'BC Vision', 'Break Tackle', 'Stiff Arm',
-            'Juke Move', 'Spin Move'],
-    'FB':  ['Speed', 'Acceleration', 'Strength', 'Carrying', 'Trucking',
-            'Lead Block', 'Pass Block', 'Catching', 'Awareness'],
-    'WR':  ['Speed', 'Acceleration', 'Agility', 'Change of Direction', 'Catching', 'Catch in Traffic',
-            'Spec Catch', 'Release', 'Short Route', 'Med Route', 'Deep Route',
-            'Jumping', 'Awareness'],
-    'TE':  ['Speed', 'Acceleration', 'Agility', 'Change of Direction', 'Strength', 'Catching', 'Catch in Traffic',
-            'Run Block', 'Pass Block', 'Short Route', 'Med Route', 'Jumping',
-            'Awareness'],
-    'OT':  ['Speed', 'Strength', 'Agility', 'Change of Direction', 'Awareness', 'Pass Block',
-            'Pass Block Power', 'Pass Block Finesse', 'Run Block',
-            'Run Block Power', 'Run Block Finesse'],
-    'G':   ['Speed', 'Strength', 'Agility', 'Change of Direction', 'Awareness', 'Pass Block',
-            'Pass Block Power', 'Pass Block Finesse', 'Run Block',
-            'Run Block Power', 'Run Block Finesse'],
-    'C':   ['Speed', 'Strength', 'Agility', 'Change of Direction', 'Awareness', 'Pass Block',
-            'Pass Block Power', 'Pass Block Finesse', 'Run Block',
-            'Run Block Power', 'Run Block Finesse'],
-    'DE':  ['Speed', 'Acceleration', 'Strength', 'Agility', 'Change of Direction', 'Block Shedding',
-            'Power Move', 'Finesse Move', 'Tackling', 'Pursuit', 'Hit Power'],
-    'DT':  ['Speed', 'Acceleration', 'Strength', 'Block Shedding',
-            'Power Move', 'Finesse Move', 'Tackling', 'Pursuit', 'Hit Power',
-            'Awareness'],
-    'OLB': ['Speed', 'Acceleration', 'Strength', 'Agility', 'Change of Direction', 'Tackling',
-            'Hit Power', 'Block Shedding', 'Pursuit', 'Man Coverage',
-            'Zone Coverage', 'Play Rec', 'Awareness'],
-    'MLB': ['Speed', 'Acceleration', 'Agility', 'Change of Direction', 'Strength', 'Awareness', 'Tackling',
-            'Hit Power', 'Block Shedding', 'Pursuit', 'Man Coverage',
-            'Zone Coverage', 'Play Rec'],
-    'CB':  ['Speed', 'Acceleration', 'Agility', 'Change of Direction', 'Awareness', 'Man Coverage',
-            'Zone Coverage', 'Press', 'Catching', 'Jumping', 'Tackling',
-            'Play Rec'],
-    'FS':  ['Speed', 'Acceleration', 'Agility', 'Change of Direction', 'Awareness', 'Zone Coverage',
-            'Man Coverage', 'Play Rec', 'Catching', 'Tackling', 'Hit Power',
-            'Jumping'],
-    'SS':  ['Speed', 'Acceleration', 'Agility', 'Change of Direction', 'Strength', 'Awareness', 'Tackling',
-            'Hit Power', 'Zone Coverage', 'Man Coverage', 'Play Rec',
-            'Block Shedding', 'Jumping'],
-    'K':   ['Kick Power', 'Kick Accuracy', 'Awareness'],
-    'P':   ['Kick Power', 'Kick Accuracy', 'Awareness'],
+    'QB': {
+        'Default': ['Speed', 'Acceleration', 'Agility', 'Change of Direction', 'Strength', 'Throw Power',
+                    'Short Acc', 'Med Acc', 'Deep Acc', 'Throw on Run', 'Break Sack',
+                    'Play Action', 'Awareness'],
+        'Pocket Passer': ['Throw Power', 'Short Acc', 'Med Acc', 'Deep Acc', 'Throw Under Pressure', 'Throw on Run',
+                          'Play Action', 'Awareness', 'Carrying', 'Break Sack', 'Agility', 'Change of Direction', 'Strength', 'Speed', 'Acceleration', 'Stamina', 'Injury'],
+        'Dual Threat': ['Speed', 'Acceleration', 'Agility', 'Throw Power', 'Throw on Run',
+                        'Break Sack', 'Short Acc', 'Med Acc', 'Deep Acc', 'Play Action', 'Jumping', 'Stiff Arm',
+                        'Trucking', 'Strength', 'Awareness', 'Carrying', 'BC Vison', 'Break Tackle', 'Spin Move',
+                        'Stamina', 'Injury'],
+        'Pure Runner': ['Speed', 'Acceleration', 'Agility', 'Change of Direction', 'Break Tackle',
+                        'Juke Move', 'Spin Move', 'Carrying', 'Throw Power', 'Short Acc'],
+        'Backfield Creator': ['Throw on Run', 'Break Sack', 'Agility', 'Change of Direction', 'Speed',
+                             'Throw Power', 'Short Acc', 'Med Acc', 'Play Action', 'Awareness']
+    },
+    'HB': {
+        'Default': ['Speed', 'Acceleration', 'Agility', 'Change of Direction', 'Strength', 'Carrying',
+                    'Trucking', 'Elusiveness', 'BC Vision', 'Break Tackle', 'Stiff Arm',
+                    'Juke Move', 'Spin Move'],
+        'East/West Playmaker': ['Speed', 'Acceleration', 'Agility', 'Change of Direction', 'Elusiveness',
+                                'Juke Move', 'Spin Move', 'BC Vision', 'Catching', 'Break Tackle'],
+        'Contact Seeker': ['Speed', 'Acceleration', 'Stamina', 'Agility', 'Change of Direction',
+                            'Spin Move', 'Juke Move', 'Break Tackle', 'Carrying', 'Catching', 'Strength', 'Stiff Arm'
+                           'Toughness', 'Jumping', 'Injury', 'Short Route', 'Med Route', 'BC Vision', 'Awareness',
+                           'Pass Block'],
+        'Backfield Threat': ['Catching', 'Catch in Traffic', 'Short Route', 'Med Route', 'Speed',
+                             'Acceleration', 'Agility', 'Carrying', 'Pass Block', 'Change of Direction'],
+        'North/South Receiver': ['Speed', 'Acceleration', 'Catching', 'Short Route', 'Med Route',
+                                'BC Vision', 'Carrying', 'Agility', 'Change of Direction', 'Awareness'],
+        'North/South Blocker': ['Strength', 'Pass Block', 'Run Block', 'Lead Block', 'Carrying',
+                               'Trucking', 'Break Tackle', 'Speed', 'Acceleration', 'Awareness'],
+        'Elusive Bruiser': ['Speed', 'Acceleration', 'Stamina', 'Agility', 'Change of Direction',
+                            'Spin Move', 'Juke Move', 'Break Tackle', 'Carrying', 'Catching', 'Strength', 'Injury',
+                            'Trucking', 'Jump', 'Stiff Arm', 'Toughness', 'Short Route', 'Med Route', 'BC Vision',
+                            'Awareness', 'Pass Block']
+    },
+    'FB': {
+        'Default': ['Speed', 'Acceleration', 'Strength', 'Carrying', 'Trucking',
+                    'Lead Block', 'Pass Block', 'Catching', 'Awareness'],
+        'Blocking FB': ['Strength', 'Lead Block', 'Run Block', 'Pass Block', 'Impact Block',
+                        'Trucking', 'Carrying', 'Awareness', 'Speed', 'Acceleration'],
+        'Utility': ['Catching', 'Short Route', 'Carrying', 'Speed', 'Acceleration',
+                    'Lead Block', 'Pass Block', 'Strength', 'Awareness', 'Agility']
+    },
+    'WR': {
+        'Default': ['Speed', 'Acceleration', 'Agility', 'Change of Direction', 'Catching', 'Catch in Traffic',
+                    'Spec Catch', 'Release', 'Short Route', 'Med Route', 'Deep Route',
+                    'Jumping', 'Awareness'],
+        'Route Artist': ['Short Route', 'Med Route', 'Deep Route', 'Release', 'Catching',
+                         'Agility', 'Change of Direction', 'Speed', 'Acceleration', 'Awareness'],
+        'Speedster': ['Speed', 'Acceleration', 'Deep Route', 'Release', 'Spec Catch',
+                      'Catching', 'Jumping', 'Agility', 'Change of Direction', 'Awareness'],
+        'Physical Route Runner': ['Release', 'Catch in Traffic', 'Strength', 'Spec Catch', 'Short Route',
+                                 'Med Route', 'Catching', 'Speed', 'Acceleration', 'Awareness'],
+        'Elusive Route Runner': ['Speed', 'Acceleration', 'Stamina', 'Kick Return', 'Carrying', 'Catching',
+                                 'Short Route', 'Med Route', 'Deep Route', 'Release', 'Agility', 'Break Tackle',
+                                 'Jumping', 'Juke Move', 'Spin Move', 'Change of Direction', 'Trucking', 'Strength',
+                                 'Stiff Arm', 'Jumping', 'Injury', 'BC Vision', 'Awareness', 'Pass Block'],
+        'Gitty Possession': ['Catching', 'Catch in Traffic', 'Short Route', 'Med Route', 'Awareness',
+                            'Jumping', 'Strength', 'Speed', 'Acceleration', 'Release'],
+        'Contested Specialist': ['Speed', 'Acceleration', 'Stamina', 'Kick Return', 'Catching', 'Catch in Traffic',
+                                 'Spec Catch', 'Carrying', 'Short Route', 'Med Route', 'Deep Route', 'Release',
+                                 'Agility', 'Break Tackle', 'Jumping', 'Juke Move', 'Spin Move', 'Change of Direction',
+                                 'Toughness', 'Strength', 'Injury', 'Trucking', 'Stiff Arm', 'Run Block', 'Awareness', 'BC Vision'],
+    },
+    'TE': {
+        'Default': ['Speed', 'Acceleration', 'Agility', 'Change of Direction', 'Strength', 'Catching', 'Catch in Traffic',
+                    'Run Block', 'Pass Block', 'Short Route', 'Med Route', 'Jumping',
+                    'Awareness'],
+        'Vertical Threat': ['Speed', 'Acceleration', 'Deep Route', 'Spec Catch', 'Catching',
+                            'Catch in Traffic', 'Short Route', 'Med Route', 'Agility', 'Jumping'],
+        'Pure Blocker': ['Strength', 'Run Block', 'Pass Block', 'Lead Block', 'Impact Block',
+                         'Run Block Power', 'Pass Block Power', 'Awareness', 'Speed', 'Acceleration'],
+        'Pure Possession': ['Catching', 'Catch in Traffic', 'Short Route', 'Med Route', 'Awareness',
+                            'Strength', 'Jumping', 'Run Block', 'Speed', 'Acceleration']
+    },
+    'OT': {
+        'Default': ['Speed', 'Strength', 'Agility', 'Change of Direction', 'Awareness', 'Pass Block',
+                    'Pass Block Power', 'Pass Block Finesse', 'Run Block', 'Run Block Power', 'Run Block Finesse'],
+        'Pass Protector': ['Pass Block', 'Pass Block Power', 'Pass Block Finesse' 'Run Block', 'Run Block Power', 'Run Block Finesse',
+                           'Strength', 'Toughness', 'Impact Block', 'Injury', 'Awareness', 'Lead Block',
+                           'Agility', 'Stamina', 'Speed', 'Acceleration'],
+        'Agile': ['Agility', 'Change of Direction', 'Speed', 'Acceleration', 'Run Block Finesse',
+                  'Pass Block Finesse', 'Awareness', 'Strength', 'Lead Block', 'Impact Block'],
+        'Raw Strength': ['Strength', 'Run Block Power', 'Pass Block Power', 'Impact Block', 'Run Block',
+                         'Pass Block', 'Awareness', 'Speed', 'Acceleration', 'Lead Block'],
+        'Well Rounded': ['Pass Block', 'Pass Block Power', 'Pass Block Finesse', 'Run Block', 'Run Block Power',
+                         'Run Block Finesse', 'Strength', 'Toughness', 'Impact Block', 'Injury', 'Awareness', 'Agility',
+                         'Change of Direction', 'Lead Block', 'Stamina', 'Acceleration']
+    },
+    'G': {
+        'Default': ['Speed', 'Strength', 'Agility', 'Change of Direction', 'Awareness', 'Pass Block',
+                    'Pass Block Power', 'Pass Block Finesse', 'Run Block',
+                    'Run Block Power', 'Run Block Finesse'],
+        'Pass Protector': ['Pass Block', 'Pass Block Power', 'Pass Block Finesse' 'Run Block', 'Run Block Power', 'Run Block Finesse',
+                           'Strength', 'Toughness', 'Impact Block', 'Injury', 'Awareness', 'Lead Block',
+                           'Agility', 'Stamina', 'Speed', 'Acceleration'],
+        'Agile': ['Agility', 'Change of Direction', 'Speed', 'Acceleration', 'Run Block Finesse',
+                  'Pass Block Finesse', 'Awareness', 'Strength', 'Lead Block', 'Impact Block'],
+        'Raw Strength': ['Strength', 'Run Block Power', 'Pass Block Power', 'Impact Block', 'Run Block',
+                         'Pass Block', 'Awareness', 'Speed', 'Acceleration', 'Lead Block'],
+        'Well Rounded': ['Pass Block', 'Pass Block Power', 'Pass Block Finesse', 'Run Block', 'Run Block Power',
+                         'Run Block Finesse', 'Strength', 'Toughness', 'Impact Block', 'Injury', 'Awareness', 'Agility',
+                         'Change of Direction', 'Lead Block', 'Stamina', 'Acceleration']
+    },
+    'C': {
+        'Default': ['Speed', 'Strength', 'Agility', 'Change of Direction', 'Awareness', 'Pass Block',
+                    'Pass Block Power', 'Pass Block Finesse', 'Run Block',
+                    'Run Block Power', 'Run Block Finesse'],
+        'Pass Protector': ['Pass Block', 'Pass Block Power', 'Pass Block Finesse' 'Run Block', 'Run Block Power', 'Run Block Finesse',
+                           'Strength', 'Toughness', 'Impact Block', 'Injury', 'Awareness', 'Lead Block',
+                           'Agility', 'Stamina', 'Speed', 'Acceleration'],
+        'Agile': ['Agility', 'Change of Direction', 'Speed', 'Acceleration', 'Run Block Finesse',
+                  'Pass Block Finesse', 'Awareness', 'Strength', 'Lead Block', 'Impact Block'],
+        'Raw Strength': ['Strength', 'Run Block Power', 'Pass Block Power', 'Impact Block', 'Run Block',
+                         'Pass Block', 'Awareness', 'Speed', 'Acceleration', 'Lead Block'],
+        'Well Rounded': ['Pass Block', 'Pass Block Power', 'Pass Block Finesse', 'Run Block', 'Run Block Power',
+                         'Run Block Finesse', 'Strength', 'Toughness', 'Impact Block', 'Injury', 'Awareness', 'Agility',
+                         'Change of Direction', 'Lead Block', 'Stamina', 'Acceleration']
+    },
+    'DE': {
+        'Default': ['Speed', 'Acceleration', 'Strength', 'Agility', 'Change of Direction', 'Block Shedding',
+                    'Power Move', 'Finesse Move', 'Tackling', 'Pursuit', 'Hit Power'],
+        'Speed Rusher': ['Strength', 'Toughness', 'Injury', 'Hit Power', 'Block Shedding', 'Tackling',
+                         'Pursuit', 'Agility', 'Power Move', 'Finesse Move', 'Acceleration', 'Stamina',
+                         'Speed', 'Play Rec', 'Awareness'],
+        'Power Rusher': ['Power Move', 'Finesse Move', 'Strength', 'Hit Power', 'Block Shedding', 'Tackling',
+                         'Pursuit', 'Speed', 'Acceleration', 'Awareness'],
+        'Pure Power': ['Power Move', 'Change of Direction', 'Strength', 'Hit Power', 'Jumping', 'Speed', 'Acceleration',
+                       'Stamina', 'Agility', 'Block Shedding', 'Pursuit', 'Tackling', 'Awareness', 'Play Rec', 'Injury'],
+        'Edge Setter': ['Tackling', 'Block Shedding', 'Strength', 'Pursuit', 'Hit Power',
+                        'Awareness', 'Speed', 'Acceleration', 'Power Move']
+    },
+    'DT': {
+        'Default': ['Speed', 'Acceleration', 'Strength', 'Block Shedding',
+                    'Power Move', 'Finesse Move', 'Tackling', 'Pursuit', 'Hit Power',
+                    'Awareness'],
+        'Gap Specialist': ['Strength', 'Injury', 'Toughness', 'Hit Power', 'Block Shedding', 'Tackling', 'Pursuit',
+                           'Agility', 'Power Move', 'Finesse Move', 'Acceleration', 'Stamina',  'Speed', 'Awareness', 'Play Rec'],
+        'Pure Power': ['Strength', 'Power Move', 'Block Shedding', 'Tackling', 'Hit Power',
+                       'Awareness', 'Speed', 'Acceleration', 'Pursuit'],
+        'Speed Rusher': ['Strength', 'Toughness', 'Injury', 'Hit Power', 'Block Shedding', 'Tackling',
+                         'Pursuit', 'Agility', 'Power Move', 'Finesse Move', 'Acceleration', 'Stamina',
+                         'Speed', 'Play Rec', 'Awareness']
+    },
+    'OLB': {
+        'Default': ['Speed', 'Acceleration', 'Strength', 'Agility', 'Change of Direction', 'Tackling',
+                    'Hit Power', 'Block Shedding', 'Pursuit', 'Man Coverage',
+                    'Zone Coverage', 'Play Rec', 'Awareness'],
+        'Signal Caller': ['Play Rec', 'Awareness', 'Tackling', 'Zone Coverage', 'Pursuit',
+                          'Speed', 'Acceleration', 'Strength', 'Hit Power', 'Man Coverage'],
+        'Thumper': ['Hit Power', 'Tackling', 'Block Shedding', 'Strength', 'Pursuit',
+                    'Awareness', 'Play Rec', 'Speed', 'Acceleration', 'Agility'],
+        'Lurker': ['Zone Coverage', 'Speed', 'Acceleration', 'Agility', 'Change of Direction',
+                   'Jumping', 'Catching', 'Play Rec', 'Tackling', 'Awareness']
+    },
+    'MLB': {
+        'Default': ['Speed', 'Acceleration', 'Agility', 'Change of Direction', 'Strength', 'Awareness', 'Tackling',
+                    'Hit Power', 'Block Shedding', 'Pursuit', 'Man Coverage', 'Zone Coverage', 'Play Rec'],
+        'Signal Caller': ['Play Rec', 'Awareness', 'Tackling', 'Zone Coverage', 'Pursuit',
+                          'Speed', 'Acceleration', 'Strength', 'Hit Power', 'Man Coverage'],
+        'Thumper': ['Hit Power', 'Tackling', 'Block Shedding', 'Strength', 'Pursuit',
+                    'Awareness', 'Play Rec', 'Speed', 'Acceleration', 'Agility'],
+        'Lurker': ['Zone Coverage', 'Speed', 'Acceleration', 'Agility', 'Change of Direction',
+                   'Jumping', 'Catching', 'Play Rec', 'Tackling', 'Awareness']
+    },
+    'CB': {
+        'Default': ['Speed', 'Acceleration', 'Agility', 'Change of Direction', 'Awareness', 'Man Coverage',
+                    'Zone Coverage', 'Press', 'Catching', 'Jumping', 'Tackling', 'Play Rec'],
+        'Boundary': ['Man Coverage', 'Press', 'Change of Direction', 'Zone Coverage', 'Play Rec', 'Awareness', 'Speed', 'Acceleration', 'Agility', 'Stamina',
+                     'Catching', 'Catch in Traffic', 'Spec Catch', 'Carrying', 'Jumping', 'Hit Power', 'Strength', 'Injury', 'Pursuit', 'Tackling'],
+        'Zone': ['Man Coverage', 'Press', 'Change of Direction', 'Zone Coverage', 'Play Rec', 'Awareness', 'Speed',
+                 'Acceleration', 'Agility', 'Stamina', 'Catching', 'Catch in Traffic', 'Spec Catch', 'Carrying',
+                 'Jumping', 'Strength', 'Hit Power', 'Injury', 'Pursuit', 'Tackling'],
+        'Bump and Run': ['Man Coverage', 'Press', 'Awareness', 'Change of Direction', 'Zone Coverage',
+                         'Play Rec', 'Speed', 'Acceleration', 'Strength', 'Agility', 'Stamina',
+                         'Awareness', 'Catching', 'Catch in Traffic', 'Spec Catch', 'Carrying', 'Jumping',
+                         'Hit Power', 'Strength', 'Injury', 'Tackling', 'Pursuit'],
+        'Field': ['Speed', 'Acceleration', 'Agility', 'Change of Direction', 'Zone Coverage',
+                  'Man Coverage', 'Tackling', 'Catching', 'Play Rec', 'Awareness']
+    },
+    'FS': {
+        'Default': ['Speed', 'Acceleration', 'Agility', 'Change of Direction', 'Awareness', 'Zone Coverage',
+                    'Man Coverage', 'Play Rec', 'Catching', 'Tackling', 'Hit Power', 'Jumping'],
+        'Box Specialist': ['Tackling', 'Hit Power', 'Block Shedding', 'Pursuit', 'Strength', 'Toughness', 'Jumping', 'Catching',
+                           'Speed', 'Acceleration', 'Zone Coverage', 'Play Rec', 'Awareness', 'Man Coverage', 'Press', 'Stamina',  'Carrying', 'Spec Catch'],
+        'Coverage Specialist': ['Zone Coverage', 'Man Coverage', 'Play Rec', 'Speed', 'Acceleration', 'Strength', 'Carrying', 'Spec Catch',
+                               'Agility', 'Catching', 'Jumping', 'Awareness', 'Pursuit', 'Press', 'Change of Direction', 'Stamina', 'Tackling', 'Hit Power'],
+        'Hybrid': ['Zone Coverage', 'Tackling', 'Speed', 'Acceleration', 'Agility', 'Play Rec',
+                   'Awareness', 'Man Coverage', 'Catching', 'Hit Power', 'Press', 'Stamina', 'Pursuit',
+                   'Strength', 'Injury', 'Jumping', 'Carrying', 'Spec Catch']
+    },
+    'SS': {
+        'Default': ['Speed', 'Acceleration', 'Agility', 'Change of Direction', 'Strength', 'Awareness', 'Tackling',
+                    'Hit Power', 'Zone Coverage', 'Man Coverage', 'Play Rec', 'Block Shedding', 'Jumping', 'Press', 'Stamina'],
+        'Box Specialist': ['Tackling', 'Hit Power', 'Block Shedding', 'Pursuit', 'Strength', 'Toughness', 'Jumping', 'Catching',
+                           'Speed', 'Acceleration', 'Zone Coverage', 'Play Rec', 'Awareness', 'Man Coverage', 'Press', 'Stamina',  'Carrying', 'Spec Catch'],
+        'Coverage Specialist': ['Zone Coverage', 'Man Coverage', 'Play Rec', 'Speed', 'Acceleration', 'Strength', 'Carrying', 'Spec Catch',
+                               'Agility', 'Catching', 'Jumping', 'Awareness', 'Pursuit', 'Press', 'Change of Direction', 'Stamina', 'Tackling', 'Hit Power'],
+        'Hybrid': ['Zone Coverage', 'Tackling', 'Speed', 'Acceleration', 'Agility', 'Play Rec',
+                   'Awareness', 'Man Coverage', 'Catching', 'Hit Power', 'Press', 'Stamina', 'Pursuit',
+                   'Strength', 'Injury', 'Jumping', 'Carrying', 'Spec Catch']
+    },
+    'K': {
+        'Default': ['Kick Power', 'Kick Accuracy', 'Awareness'],
+        'Power Kicker': ['Kick Power', 'Kick Accuracy', 'Awareness', 'Strength'],
+        'Accuracy Kicker': ['Kick Accuracy', 'Kick Power', 'Awareness', 'Agility']
+    },
+    'P': {
+        'Default': ['Kick Power', 'Kick Accuracy', 'Awareness'],
+        'Power Punter': ['Kick Power', 'Kick Accuracy', 'Awareness', 'Strength'],
+        'Accuracy Punter': ['Kick Accuracy', 'Kick Power', 'Awareness', 'Agility']
+    },
 }
 CFB_INPUT_ATTRIBUTES['LE'] = CFB_INPUT_ATTRIBUTES['DE']
 CFB_INPUT_ATTRIBUTES['RE'] = CFB_INPUT_ATTRIBUTES['DE']
@@ -85,65 +253,46 @@ CFB_INPUT_ATTRIBUTES['MIKE'] = CFB_INPUT_ATTRIBUTES['MLB']
 # --- FULL MADDEN 26 ATTRIBUTE LIST PER POSITION (generated output) ---
 MADDEN_ATTRIBUTES = {
     'QB':  ['Speed', 'Acceleration', 'Agility', 'Change of Direction', 'Strength', 'Stamina', 'Awareness', 'Injury', 'Jumping',
-            'Throw Power', 'Short Acc', 'Med Acc', 'Deep Acc', 'Throw on Run',
-            'Throw Under Pressure', 'Break Sack', 'Play Action',
-            'Carrying', 'Juke Move', 'Spin Move', 'Trucking', 'Stiff Arm',
-            'BC Vision', 'Break Tackle'],
+            'Throw Power', 'Short Acc', 'Med Acc', 'Deep Acc', 'Throw on Run', 'Throw Under Pressure', 'Break Sack', 'Play Action',
+            'Carrying', 'Juke Move', 'Spin Move', 'Trucking', 'Stiff Arm', 'BC Vision', 'Break Tackle'],
     'HB':  ['Speed', 'Acceleration', 'Agility', 'Change of Direction', 'Strength', 'Stamina', 'Awareness', 'Injury', 'Jumping',
-            'Carrying', 'Trucking', 'Elusiveness', 'BC Vision', 'Break Tackle',
-            'Stiff Arm', 'Juke Move', 'Spin Move', 'Catching',
+            'Carrying', 'Trucking', 'Elusiveness', 'BC Vision', 'Break Tackle', 'Stiff Arm', 'Juke Move', 'Spin Move', 'Catching',
             'Catch in Traffic', 'Short Route', 'Med Route', 'Pass Block', 'Kick Return'],
     'FB':  ['Speed', 'Acceleration', 'Agility', 'Change of Direction', 'Strength', 'Stamina', 'Awareness', 'Injury', 'Jumping',
-            'Carrying', 'Trucking', 'Break Tackle', 'Lead Block',
-            'Pass Block', 'Impact Block', 'Run Block', 'Catching', 'Catch in Traffic'],
+            'Carrying', 'Trucking', 'Break Tackle', 'Lead Block', 'Pass Block', 'Impact Block', 'Run Block', 'Catching', 'Catch in Traffic'],
     'WR':  ['Speed', 'Acceleration', 'Agility', 'Change of Direction', 'Strength', 'Stamina', 'Awareness', 'Injury', 'Jumping',
-            'Catching', 'Catch in Traffic', 'Spec Catch', 'Release',
-            'Short Route', 'Med Route', 'Deep Route', 'Juke Move',
+            'Catching', 'Catch in Traffic', 'Spec Catch', 'Release', 'Short Route', 'Med Route', 'Deep Route', 'Juke Move',
             'Spin Move', 'Carrying', 'Break Tackle', 'Kick Return'],
     'TE':  ['Speed', 'Acceleration', 'Agility', 'Change of Direction', 'Strength', 'Stamina', 'Awareness', 'Injury', 'Jumping',
-            'Catching', 'Catch in Traffic', 'Spec Catch', 'Release',
-            'Short Route', 'Med Route', 'Deep Route', 'Lead Block',
-            'Run Block', 'Run Block Power', 'Run Block Finesse',
-            'Pass Block', 'Pass Block Power', 'Pass Block Finesse',
+            'Catching', 'Catch in Traffic', 'Spec Catch', 'Release', 'Short Route', 'Med Route', 'Deep Route', 'Lead Block',
+            'Run Block', 'Run Block Power', 'Run Block Finesse', 'Pass Block', 'Pass Block Power', 'Pass Block Finesse',
             'Impact Block', 'Trucking', 'Stiff Arm', 'Break Tackle'],
     'OT':  ['Speed', 'Acceleration', 'Agility', 'Change of Direction', 'Strength', 'Stamina', 'Awareness', 'Injury', 'Jumping',
-            'Pass Block', 'Pass Block Power', 'Pass Block Finesse',
-            'Run Block', 'Run Block Power', 'Run Block Finesse',
+            'Pass Block', 'Pass Block Power', 'Pass Block Finesse', 'Run Block', 'Run Block Power', 'Run Block Finesse',
             'Impact Block', 'Lead Block'],
     'G':   ['Speed', 'Acceleration', 'Agility', 'Change of Direction', 'Strength', 'Stamina', 'Awareness', 'Injury', 'Jumping',
-            'Pass Block', 'Pass Block Power', 'Pass Block Finesse',
-            'Run Block', 'Run Block Power', 'Run Block Finesse',
+            'Pass Block', 'Pass Block Power', 'Pass Block Finesse', 'Run Block', 'Run Block Power', 'Run Block Finesse',
             'Impact Block', 'Lead Block'],
     'C':   ['Speed', 'Acceleration', 'Agility', 'Change of Direction', 'Strength', 'Stamina', 'Awareness', 'Injury', 'Jumping',
-            'Pass Block', 'Pass Block Power', 'Pass Block Finesse',
-            'Run Block', 'Run Block Power', 'Run Block Finesse',
+            'Pass Block', 'Pass Block Power', 'Pass Block Finesse', 'Run Block', 'Run Block Power', 'Run Block Finesse',
             'Impact Block', 'Lead Block'],
     'DE':  ['Speed', 'Acceleration', 'Agility', 'Change of Direction', 'Strength', 'Stamina', 'Awareness', 'Injury', 'Jumping',
-            'Block Shedding', 'Power Move', 'Finesse Move',
-            'Tackling', 'Pursuit', 'Hit Power', 'Play Rec'],
+            'Block Shedding', 'Power Move', 'Finesse Move', 'Tackling', 'Pursuit', 'Hit Power', 'Play Rec'],
     'DT':  ['Speed', 'Acceleration', 'Agility', 'Change of Direction', 'Strength', 'Stamina', 'Awareness', 'Injury', 'Jumping',
-            'Block Shedding', 'Power Move', 'Finesse Move',
-            'Tackling', 'Pursuit', 'Hit Power', 'Play Rec'],
+            'Block Shedding', 'Power Move', 'Finesse Move', 'Tackling', 'Pursuit', 'Hit Power', 'Play Rec'],
     'OLB': ['Speed', 'Acceleration', 'Agility', 'Change of Direction', 'Strength', 'Stamina', 'Awareness', 'Injury', 'Jumping',
-            'Tackling', 'Hit Power', 'Block Shedding', 'Power Move', 'Finesse Move',
-            'Pursuit', 'Man Coverage', 'Zone Coverage', 'Play Rec', 'Press',
+            'Tackling', 'Hit Power', 'Block Shedding', 'Power Move', 'Finesse Move', 'Pursuit', 'Man Coverage', 'Zone Coverage', 'Play Rec', 'Press',
             'Catching', 'Kick Return'],
     'MLB': ['Speed', 'Acceleration', 'Agility', 'Change of Direction', 'Strength', 'Stamina', 'Awareness', 'Injury', 'Jumping',
-            'Tackling', 'Hit Power', 'Block Shedding', 'Power Move', 'Finesse Move',
-            'Pursuit', 'Man Coverage', 'Zone Coverage', 'Play Rec'],
+            'Tackling', 'Hit Power', 'Block Shedding', 'Power Move', 'Finesse Move', 'Pursuit', 'Man Coverage', 'Zone Coverage', 'Play Rec'],
     'CB':  ['Speed', 'Acceleration', 'Agility', 'Change of Direction', 'Strength', 'Stamina', 'Awareness', 'Injury', 'Jumping',
-            'Man Coverage', 'Zone Coverage', 'Press', 'Play Rec',
-            'Catching', 'Spec Catch', 'Tackling', 'Hit Power', 'Kick Return'],
+            'Man Coverage', 'Zone Coverage', 'Press', 'Play Rec', 'Catching', 'Spec Catch', 'Tackling', 'Hit Power', 'Kick Return'],
     'FS':  ['Speed', 'Acceleration', 'Agility', 'Change of Direction', 'Strength', 'Stamina', 'Awareness', 'Injury', 'Jumping',
-            'Zone Coverage', 'Man Coverage', 'Play Rec', 'Catching',
-            'Spec Catch', 'Tackling', 'Hit Power', 'Pursuit', 'Block Shedding'],
+            'Zone Coverage', 'Man Coverage', 'Play Rec', 'Catching', 'Spec Catch', 'Tackling', 'Hit Power', 'Pursuit', 'Block Shedding'],
     'SS':  ['Speed', 'Acceleration', 'Agility', 'Change of Direction', 'Strength', 'Stamina', 'Awareness', 'Injury', 'Jumping',
-            'Tackling', 'Hit Power', 'Zone Coverage', 'Man Coverage',
-            'Play Rec', 'Catching', 'Pursuit', 'Block Shedding', 'Press'],
-    'K':   ['Speed', 'Acceleration', 'Strength', 'Stamina', 'Awareness', 'Injury',
-            'Kick Power', 'Kick Accuracy'],
-    'P':   ['Speed', 'Acceleration', 'Strength', 'Stamina', 'Awareness', 'Injury',
-            'Kick Power', 'Kick Accuracy'],
+            'Tackling', 'Hit Power', 'Zone Coverage', 'Man Coverage', 'Play Rec', 'Catching', 'Pursuit', 'Block Shedding', 'Press'],
+    'K':   ['Speed', 'Acceleration', 'Strength', 'Stamina', 'Awareness', 'Injury', 'Kick Power', 'Kick Accuracy'],
+    'P':   ['Speed', 'Acceleration', 'Strength', 'Stamina', 'Awareness', 'Injury', 'Kick Power', 'Kick Accuracy'],
 }
 MADDEN_ATTRIBUTES['LE']   = MADDEN_ATTRIBUTES['DE']
 MADDEN_ATTRIBUTES['RE']   = MADDEN_ATTRIBUTES['DE']
@@ -160,7 +309,7 @@ _UNIVERSAL_EXTRA = ['Change of Direction', 'Toughness']
 # --- CFB 26 ARCHETYPES (user selects on input screen) ---
 CFB_ARCHETYPES = {
     'QB':  ['Pocket Passer', 'Dual Threat', 'Pure Runner', 'Backfield Creator'],
-    'HB':  ['East/West Playmaker', 'Contact Seeker', 'Backfield Threat', 'North/South Receiver', 'North/South Blocker'],
+    'HB':  ['East/West Playmaker', 'Contact Seeker', 'Backfield Threat', 'North/South Receiver', 'North/South Blocker', 'Elusive Bruiser'],
     'FB':  ['Blocking FB', 'Utility'],
     'WR':  ['Route Artist', 'Speedster', 'Physical Route Runner', 'Elusive Route Runner', 'Gitty Possession', 'Contested Specialist'],
     'TE':  ['Vertical Threat', 'Pure Blocker', 'Pure Possession'],
@@ -168,12 +317,12 @@ CFB_ARCHETYPES = {
     'G':   ['Pass Protector', 'Agile', 'Raw Strength', 'Well Rounded'],
     'C':   ['Pass Protector', 'Agile', 'Raw Strength', 'Well Rounded'],
     'DE':  ['Speed Rusher', 'Power Rusher', 'Pure Power', 'Edge Setter'],
-    'DT':  ['Gap Specialist', 'Pure Power', 'Run Stuffer', 'Pass Rusher'],
-    'OLB': ['Pass Rusher OLB', 'Run Stopper OLB', 'Coverage OLB'],
+    'DT':  ['Gap Specialist', 'Speed Rusher', 'Power Rusher', 'Pure Power'],
+    'OLB': ['Signal Caller', 'Thumper', 'Lurker'],
     'MLB': ['Signal Caller', 'Thumper', 'Lurker'],
-    'CB':  ['Man Cover CB', 'Zone CB', 'Press CB', 'Slot CB'],
-    'FS':  ['Center Field FS', 'Coverage FS', 'Hybrid FS'],
-    'SS':  ['Box SS', 'Coverage SS', 'Hybrid SS'],
+    'CB':  ['Boundary', 'Zone', 'Bump and Run', 'Field'],
+    'FS':  ['Box Specialist', 'Coverage Specialist', 'Hybrid'],
+    'SS':  ['Box Specialist', 'Coverage Specialist', 'Hybrid'],
     'K':   ['Power Kicker', 'Accuracy Kicker'],
     'P':   ['Power Punter', 'Accuracy Punter'],
 }
@@ -197,55 +346,53 @@ CFB_TO_MADDEN_ARCHETYPE = {
     'East/West Playmaker':       'Elusive Back',
     'Contact Seeker':         'Power Back',
     'Backfield Threat':     'Receiving Back',
-    'Balanced':           'Balanced',
+    'North/South Receiver': 'Receiving Back',
+    'North/South Blocker': 'Receiving Back',
+    'Elusive Bruiser':           'Balanced',
     # FB
-    'Blocking FB':        'Blocking FB',
-    'Utility':          'Receiving FB',
+    'Blocking':        'Blocking',
+    'Utility':          'Utility',
     # WR
-    'Route Runner':       'Route Runner',
+    'Route Artist':       'Route Runner',
     'Speedster':        'Deep Threat',
     'Physical WR':        'Physical',
-    'Slot':               'Slot',
+    'Gadget':               'Slot',
     'Gitty Possession':         'Possession',
     # TE
     'Vertical Threat':       'Receiving',
     'Pure Blocker':        'Blocking',
-    'Pure Possession':          'Hybrid',
+    'Pure Possession':          'Possession',
     # OL
     'Pass Protector':     'Pass Protector',
-    'Run Blocker':        'Power',
-    'Balanced OT':        'Balanced',
-    'Balanced G':         'Balanced',
-    'Balanced C':         'Balanced',
+    'Raw Strength':        'Power',
+    'Well Rounded':        'Balanced',
+    'Agile':         'Agile',
     # DE
     'Speed Rusher':       'Speed Rusher',
     'Power Rusher':       'Power Rusher',
-    'Run Stopper':        'Run Stopper',
+    'Edge Setter':        'Run Stopper',
     'Hybrid DE':          'Hybrid',
     # DT
-    '1-Tech':             'Run Stuffer',
+    'Gap Specialist':             'Run Stuffer',
     '3-Tech':             'Pass Rusher',
     'Run Stuffer':        'Run Stuffer',
     'Pass Rusher':        'Pass Rusher',
     # LB
     'Pass Rusher OLB':    'Pass Rusher',
-    'Run Stopper OLB':    'Run Stopper',
-    'Coverage OLB':       'Coverage',
-    'Field General':      'Field General',
+    'Thumper':    'Run Stopper',
+    'Lurker':       'Coverage',
+    'Signal Caller':      'Field General',
     'Run Stopper MLB':    'Run Stopper',
     'Coverage MLB':       'Coverage',
     # CB
-    'Man Cover CB':       'Man Cover',
-    'Zone CB':            'Zone Cover',
-    'Press CB':           'Press Coverage',
-    'Slot CB':            'Slot',
+    'Boundary':       'Slot',
+    'Zone':            'Zone Cover',
+    'Bump and Run':           'Man Cover',
+    'Field':            'Man Cover',
     # S
-    'Center Field FS':    'Center Field',
-    'Coverage FS':        'Coverage',
-    'Hybrid FS':          'Hybrid',
-    'Box SS':             'Run Support',
-    'Coverage SS':        'Coverage',
-    'Hybrid SS':          'Hybrid',
+    'Coverage Specialist':        'Zone',
+    'Hybrid':          'Hybrid',
+    'Box Specialist':             'Run Support',
     # K/P
     'Power Kicker':       'Power',
     'Accuracy Kicker':    'Accuracy',
@@ -326,6 +473,7 @@ ALL_POSITIONS = ['QB', 'HB', 'FB', 'WR', 'TE', 'OT', 'G', 'C',
 CLASS_OPTIONS = [ 'SO (RS)', 'JR', 'JR (RS)', 'SR', 'SR (RS)']
 ROUND_OPTIONS  = ['1st Round', '2nd Round', '3rd Round', '4th Round',
                   '5th Round', '6th Round', '7th Round', 'UDFA']
+DEV_TRAIT_OPTIONS = ['Auto', 'Normal', 'Star', 'Superstar', 'X-Factor']
 
 # --- MADDEN 26 ABBREVIATED ATTRIBUTE KEY ---
 # Maps short Madden abbreviation → internal full attribute name used in MADDEN_ATTRIBUTES
@@ -1349,7 +1497,7 @@ class RookieEngine:
         scale = round_scale.get(proj_round, 0.3)
         return base_boost * scale
 
-    def assign_pick_number(self, proj_round, outcome, school, pos, ovr, used_picks):
+    def assign_pick_number(self, proj_round, outcome, school, pos, ovr, used_picks, manual_pick=0):
         """
         Assign a pick number within the round based on:
           - OVR rating (higher OVR → earlier picks)
@@ -1360,6 +1508,8 @@ class RookieEngine:
 
         Returns a pick number that makes realistic NFL sense.
         """
+        if manual_pick > 0:
+            return manual_pick
         r_start, r_end = self.ROUND_RANGES.get(proj_round, (225, 257))
         available = [p for p in range(r_start, r_end + 1) if p not in used_picks]
 
@@ -1477,13 +1627,25 @@ class RookieEngine:
 
         age = self.calculate_age(raw.get('class', 'JR'))
         outcome = self.determine_draft_outcome(proj_round)
-        dev = raw.get('existing_dev') or self.generate_dev_trait(outcome)
+        
+        dev_choice = raw.get('dev_trait_choice', 'Auto')
+        if dev_choice == 'Auto':
+            dev = raw.get('existing_dev') or self.generate_dev_trait(outcome)
+        else:
+            dev = dev_choice
 
         # Weight adjustment
         try:
             weight = int(raw.get('weight', 220))
         except (ValueError, TypeError):
             weight = 220
+        
+        # Validation for common error cases
+        if not raw.get('name'):
+            raise ValueError("Player name cannot be empty")
+        if not raw.get('pos'):
+            raise ValueError("Player position cannot be empty")
+        
         if pos not in ('K', 'P', 'QB', 'WR', 'CB', 'FS'):
             weight += random.randint(3, 12)
 
@@ -1494,7 +1656,8 @@ class RookieEngine:
         )
 
         ovr = self.calculate_ovr(pos, madden_attrs, dev)
-        pick = self.assign_pick_number(proj_round, outcome, school, pos, ovr, used_picks)
+        manual_pick = raw.get('pick_number', 0)
+        pick = self.assign_pick_number(proj_round, outcome, school, pos, ovr, used_picks, manual_pick)
 
         # Build abbreviated attribute block (SPD, ACC, AGI, COD, ...)
         abbrev_attrs = self.build_abbreviated_attrs(pos, madden_attrs, ovr)
@@ -1819,7 +1982,9 @@ class DraftDB:
 
                 # Collect CFB key attribute values
                 cfb_attrs = {}
-                for attr in CFB_INPUT_ATTRIBUTES.get(pos, []):
+                pos_dict = CFB_INPUT_ATTRIBUTES.get(pos, {})
+                keys = pos_dict.get(cfb_arch, pos_dict.get('Default', []))
+                for attr in keys:
                     raw_key = re.sub(r'[^a-z0-9]', '', attr.lower())
                     v = find(row, attr, raw_key)
                     if v:
@@ -2250,6 +2415,12 @@ class App(tk.Tk):
         ttk.Combobox(bio, textvariable=rnd_var, values=ROUND_OPTIONS,
                      width=12, state='readonly').grid(row=3, column=1, sticky='w', padx=4)
 
+        # Dev Trait dropdown
+        dev_var = tk.StringVar(value=edit_data.get('dev_trait', 'Auto'))
+        lbl(bio, 'Dev Trait:', bg=DARK2, font=FONT_SMALL).grid(row=3, column=4, sticky='e', padx=4)
+        ttk.Combobox(bio, textvariable=dev_var, values=DEV_TRAIT_OPTIONS,
+                     width=12, state='readonly').grid(row=3, column=5, sticky='w', padx=4)
+
         # CFB Archetype
         arch_var = tk.StringVar()
         lbl(bio, 'CFB Archetype:', bg=DARK2, font=FONT_SMALL).grid(row=3, column=2, sticky='e', padx=4)
@@ -2305,7 +2476,11 @@ class App(tk.Tk):
                 qb_frame.pack_forget()
             _rebuild_attrs()
 
+        def on_arch_change(*_):
+            _rebuild_attrs()
+
         pos_var.trace_add('write', on_pos_change)
+        arch_var.trace_add('write', on_arch_change)
 
         # ---- Portrait upload ------------------------------------------------
         port_frame = tk.Frame(bio_outer, bg=DARK2)
@@ -2379,7 +2554,12 @@ class App(tk.Tk):
                 w.destroy()
             attr_entries.clear()
             pos = pos_var.get()
-            keys = CFB_INPUT_ATTRIBUTES.get(pos, [])
+            arch = arch_var.get()
+            
+            # Get attributes based on position and archetype
+            pos_dict = CFB_INPUT_ATTRIBUTES.get(pos, {})
+            keys = pos_dict.get(arch, pos_dict.get('Default', []))
+            
             saved_attrs = {}
             if is_edit:
                 try:
@@ -2407,11 +2587,18 @@ class App(tk.Tk):
                     messagebox.showerror('Error', 'Name is required.', parent=self)
                     return
 
+                cfb_arch = arch_var.get()
                 cfb_attrs = {}
-                for k, e in attr_entries.items():
-                    try:
-                        cfb_attrs[k] = int(e.get())
-                    except ValueError:
+                pos_dict = CFB_INPUT_ATTRIBUTES.get(pos, {})
+                keys = pos_dict.get(cfb_arch, pos_dict.get('Default', []))
+                for k in keys:
+                    e = attr_entries.get(k)
+                    if e:
+                        try:
+                            cfb_attrs[k] = int(e.get())
+                        except ValueError:
+                            cfb_attrs[k] = 75
+                    else:
                         cfb_attrs[k] = 75
 
                 raw = {
@@ -2430,6 +2617,8 @@ class App(tk.Tk):
                     'handedness': hand_var.get() if pos == 'QB' else 'Right',
                     'college_motion': motion_var.get() if pos == 'QB' else '',
                     'proj_round': rnd_var.get(),
+                    'dev_trait_choice': dev_var.get(),
+                    'pick_number': int(inputs['pick_number'].get() or 0),
                     'cfb_attrs': cfb_attrs,
                     'logo_path': logo_path[0],
                     'portrait_path': portrait_path[0],
