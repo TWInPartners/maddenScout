@@ -1,1868 +1,3217 @@
 import tkinter as tk
-from tkinter import ttk, messagebox, filedialog, simpledialog # Added simpledialog
+from tkinter import ttk, messagebox, filedialog, simpledialog
 import sqlite3
 import random
 import json
 import csv
 import os
 import threading
-import io
 import re
 import shutil
 import uuid
 import traceback
 
-# --- NEW IMPORTS FOR LOGOS ---
 try:
     import requests
     from PIL import Image, ImageTk, ImageDraw
-
     HAS_IMG_LIBS = True
 except ImportError:
     HAS_IMG_LIBS = False
-    print("WARNING: 'requests' or 'pillow' library not found. Logos/Images will be disabled.")
-    print("Run: pip install requests pillow")
+    print("WARNING: 'requests' or 'pillow' not found. Images disabled.")
 
-# --- 0. Global Data Mappings
+# =============================================================================
+# SECTION 1: CONSTANTS & MAPPINGS
+# =============================================================================
 
-# Maps CSV abbreviations to Internal Database/Engine Names
-CSV_MAP = {
-    # Physicals
-    'spd': 'speed', 'acc': 'acceleration', 'agi': 'agility',
-    'str': 'strength', 'stm': 'stamina', 'sta': 'stamina',
-    'inj': 'injury', 'awr': 'awareness',
+DB_NAME = "madden_draft_v18.db"
 
-    # Passing
-    'thp': 'Throw Power', 'sac': 'Short Acc', 'mac': 'Med Acc', 'dac': 'Deep Acc',
-    'run': 'Throw on Run', 'pac': 'Play Action', 'tup': 'Throw Under Pressure', 'bsk': 'Break Sack',
+# --- CFB 26 KEY ATTRIBUTES PER POSITION (what the user inputs) ---
+# These are the attributes shown on the player card in CFB 26
+CFB_INPUT_ATTRIBUTES = {
+    'QB': {
+        'Default': ['Speed', 'Acceleration', 'Agility', 'Change of Direction', 'Strength', 'Throw Power',
+                    'Short Acc', 'Med Acc', 'Deep Acc', 'Throw on Run', 'Break Sack', 'Play Action', 'Awareness'],
+        'Pocket Passer': ['Throw Power', 'Short Acc', 'Med Acc', 'Deep Acc', 'Throw Under Pressure', 'Throw on Run',
+                          'Play Action', 'Awareness', 'Carrying', 'Break Sack', 'Agility', 'Change of Direction',
+                          'Strength', 'Speed', 'Acceleration', 'Stamina', 'Injury'],
+        'Dual Threat': ['Short Acc', 'Med Acc', 'Deep Acc', 'Throw on Run', 'Throw Under Pressure', 'Throw Power',
+                        'Jumping', 'Stiff Arm', 'Trucking', 'Strength', 'Awareness', 'Play Action', 'Carrying',
+                        'BC Vison', 'Agility', 'Break Sack', 'Change of Direction', 'Juke Move', 'Break Tackle',
+                        'Spin Move', 'Speed', 'Acceleration', 'Stamina', 'Injury'],
+        'Pure Runner': ['Speed', 'Acceleration', 'Agility', 'Change of Direction', 'Break Tackle',
+                        'Juke Move', 'Spin Move', 'Carrying', 'Throw Power', 'Short Acc'],
+        'Backfield Creator': ['Short Acc', 'Med Acc', 'Deep Acc', 'Throw on Run', 'Throw Under Pressure', 'Throw Power',
+                              'Strength', 'Jumping', 'Awareness', 'Play Action', 'Carrying', 'Break Sack', 'Agility',
+                              'Change of Direction', 'Juke Move', 'Spin Move', 'Speed', 'Acceleration', 'Stamina', 'Injury']
+    },
+    'HB': {
+        'Default': ['Speed', 'Acceleration', 'Agility', 'Change of Direction', 'Strength', 'Carrying',
+                    'Trucking', 'Elusiveness', 'BC Vision', 'Break Tackle', 'Stiff Arm',
+                    'Juke Move', 'Spin Move'],
+        'East/West Playmaker': ['Speed', 'Acceleration', 'Stamina', 'Kick Return', 'Agility', 'Change of Direction',
+                                'Juke Move', 'Spin Move', 'Break Tackle', 'Carrying', 'Catching', 'Catch in Traffic',
+                                'Injury', 'Strength', 'Jumping', 'Stiff Arm', 'Trucking', 'Short Route', 'Med Route',
+                                'Deep Route', 'Awareness', 'BC Vision', 'Pass Block'],
+        'Contact Seeker': ['Speed', 'Acceleration', 'Stamina', 'Kick Return', 'Agility', 'Change of Direction',
+                           'Spin Move', 'Juke Move', 'Break Tackle', 'Carrying', 'Catching', 'Trucking', 'Strength', 'Stiff Arm',
+                           'Toughness', 'Jumping', 'Injury', 'Short Route', 'Med Route', 'BC Vision', 'Awareness', 'Pass Block'],
+        'Backfield Threat': ['Catching', 'Catch in Traffic', 'Short Route', 'Med Route', 'Speed',
+                             'Acceleration', 'Agility', 'Carrying', 'Pass Block', 'Change of Direction'],
+        'North/South Receiver': ['Speed', 'Acceleration', 'Catching', 'Short Route', 'Med Route',
+                                'BC Vision', 'Carrying', 'Agility', 'Change of Direction', 'Awareness'],
+        'North/South Blocker': ['Strength', 'Pass Block', 'Run Block', 'Lead Block', 'Carrying',
+                               'Trucking', 'Break Tackle', 'Speed', 'Acceleration', 'Awareness'],
+        'Elusive Bruiser': ['Speed', 'Acceleration', 'Stamina', 'Kick Return', 'Agility', 'Change of Direction',
+                            'Spin Move', 'Juke Move', 'Break Tackle', 'Carrying', 'Catching', 'Strength', 'Injury',
+                            'Trucking', 'Jumping', 'Stiff Arm', 'Toughness', 'Short Route', 'Med Route', 'BC Vision',
+                            'Awareness', 'Pass Block']
+    },
+    'FB': {
+        'Default': ['Speed', 'Acceleration', 'Strength', 'Carrying', 'Trucking',
+                    'Lead Block', 'Pass Block', 'Catching', 'Awareness'],
+        'Blocking FB': ['Strength', 'Lead Block', 'Run Block', 'Pass Block', 'Impact Block',
+                        'Trucking', 'Carrying', 'Awareness', 'Speed', 'Acceleration'],
+        'Utility': ['Catching', 'Short Route', 'Carrying', 'Speed', 'Acceleration',
+                    'Lead Block', 'Pass Block', 'Strength', 'Awareness', 'Agility']
+    },
+    'WR': {
+        'Default': ['Speed', 'Acceleration', 'Agility', 'Change of Direction', 'Catching', 'Catch in Traffic',
+                    'Spec Catch', 'Release', 'Short Route', 'Med Route', 'Deep Route',
+                    'Jumping', 'Awareness'],
+        'Route Artist': ['Short Route', 'Med Route', 'Deep Route', 'Release', 'Catching',
+                         'Agility', 'Change of Direction', 'Speed', 'Acceleration', 'Awareness'],
+        'Speedster': ['Speed', 'Acceleration', 'Stamina', 'Kick Return', 'Catching', 'Spec Catch', 'Catch in Traffic',
+                      'Carrying', 'Short Route', 'Med Route', 'Deep Route', 'Release', 'Agility', 'Change of Direction',
+                      'Jumping', 'Juke Move', 'Spin Move', 'Break Tackle', 'Strength', 'Injury', 'Trucking',
+                      'Awareness', 'BC Vision'],
+        'Physical Route Runner': ['Speed', 'Acceleration', 'Stamina', 'Kick Return', 'Catching', 'Catch in Traffic',
+                                  'Spec Catch', 'Carrying', 'Short Route', 'Med Route', 'Deep Route', 'Release',
+                                  'Agility', 'Break Tackle', 'Change of Direction', 'Juke Move', 'Spin Move',
+                                  'Trucking', 'Strength', 'Stiff Arm', 'Toughness', 'Jumping', 'Injury', 'Awareness',
+                                  'BC Vision'],
+        'Elusive Route Runner': ['Speed', 'Acceleration', 'Stamina', 'Kick Return', 'Carrying', 'Catching',
+                                 'Short Route', 'Med Route', 'Deep Route', 'Release', 'Agility', 'Break Tackle',
+                                 'Juke Move', 'Spin Move', 'Change of Direction', 'Trucking', 'Strength',
+                                 'Stiff Arm', 'Jumping', 'Injury', 'BC Vision', 'Awareness', 'Pass Block'],
+        'Gitty Possession': ['Speed', 'Acceleration', 'Kick Return', 'Catching', 'Catch in Traffic',
+                             'Spec Catch', 'Carrying', 'Run Block Finesse', 'Short Route', 'Med Route', 'Deep Route',
+                             'Release', 'Agility', 'Break Tackle', 'Change of Direction', 'Juke Move', 'Spin Move',
+                             'Trucking', 'Strength', 'Stiff Arm', 'Toughness', 'Run Block', 'Jumping', 'Impact Block',
+                             'Injury', 'BC Vision', 'Awareness', 'Pass Block'],
+        'Contested Specialist': ['Speed', 'Acceleration', 'Stamina', 'Kick Return', 'Catching', 'Catch in Traffic',
+                                 'Spec Catch', 'Carrying', 'Short Route', 'Med Route', 'Deep Route', 'Release',
+                                 'Agility', 'Break Tackle', 'Juke Move', 'Spin Move', 'Change of Direction',
+                                 'Toughness', 'Strength', 'Injury', 'Trucking', 'Stiff Arm', 'Run Block', 'Awareness', 'BC Vision'],
+        'Gadget': ['Speed', 'Acceleration', 'Stamina', 'Kick Return', 'Carrying', 'Catching', 'Catch in Traffic',
+                   'Spec Catch', 'Deep Acc','Short Route', 'Med Route', 'Deep Route', 'Release', 'Agility',
+                   'Break Tackle', 'Break Sack', 'Change of Direction', 'Juke Move', 'Spin Move', 'Trucking',
+                   'Strength', 'Stiff Arm', 'Jumping', 'Injury', 'BC Vision', 'Awareness', 'Pass Block']
+    },
+    'TE': {
+        'Default': ['Speed', 'Acceleration', 'Agility', 'Change of Direction', 'Strength', 'Catching', 'Catch in Traffic',
+                    'Run Block', 'Pass Block', 'Short Route', 'Med Route', 'Jumping',
+                    'Awareness'],
+        'Vertical Threat': ['Short Route', 'Med Route', 'Deep Route', 'Release', 'Catching', 'Spec Catch', 'Carrying',
+                            'Catch in Traffic', 'Run Block', 'Pass Block', 'Awareness', 'BC Vision', 'Lead Block',
+                            'Injury', 'Strength', 'Toughness', 'Trucking', 'Stiff Arm', 'Break Tackle', 'Impact Block',
+                            'Speed', 'Acceleration', 'Change of Direction', 'Agility', 'Stamina'],
+        'Pure Blocker': ['Short Route', 'Med Route', 'Deep Route', 'Catching', 'Catch in Traffic', 'Spec Catch',
+                         'Carrying', 'Run Block', 'Pass Block', 'Run Block Power', 'Run Block Finesse',
+                         'Impact Block', 'Pass Block Power', 'Pass Block Finesse', 'Awareness', 'Lead Block', 'Toughness',
+                         'Injury', 'Strength', 'Trucking', 'Stiff Arm', 'Break Tackle', 'Speed', 'Acceleration',
+                         'Change of Direction', 'Agility', 'Stamina'],
+        'Pure Possession': ['Short Route', 'Med Route', 'Deep Route', 'Release', 'Catching', 'Catch in Traffic',
+                            'Spec Catch', 'Run Block', 'Pass Block', 'Run Block Power', 'Run Block Finesse',
+                            'Pass Block Power', 'Pass Block Finesse', 'Awareness', 'BC Vision', 'Lead Block', 'Injury',
+                            'Strength', 'Carrying', 'Trucking', 'Break Tackle', 'Stiff Arm', 'Impact Block',
+                            'Speed', 'Acceleration', 'Change of Direction', 'Agility', 'Stamina']
+    },
+    'OT': {
+        'Default': ['Speed', 'Strength', 'Agility', 'Change of Direction', 'Awareness', 'Pass Block',
+                    'Pass Block Power', 'Pass Block Finesse', 'Run Block', 'Run Block Power', 'Run Block Finesse'],
+        'Pass Protector': ['Pass Block', 'Pass Block Power', 'Pass Block Finesse', 'Run Block', 'Run Block Power', 'Run Block Finesse',
+                           'Strength', 'Toughness', 'Impact Block', 'Injury', 'Awareness', 'Lead Block',
+                           'Agility', 'Stamina', 'Speed', 'Acceleration'],
+        'Agile': ['Run Block', 'Run Block Finesse', 'Run Block Power', 'Pass Block', 'Pass Block Finesse', 'Pass Block Power',
+                  'Strength', 'Impact Block', 'Toughness', 'Injury', 'Awareness', 'Lead Block', 'Agility',
+                  'Stamina', 'Acceleration', 'Speed'],
+        'Raw Strength': ['Strength', 'Run Block Power', 'Pass Block Power', 'Impact Block', 'Run Block',
+                         'Pass Block', 'Awareness', 'Speed', 'Acceleration', 'Lead Block'],
+        'Well Rounded': ['Pass Block', 'Pass Block Power', 'Pass Block Finesse', 'Run Block', 'Run Block Power',
+                         'Run Block Finesse', 'Strength', 'Toughness', 'Impact Block', 'Injury', 'Awareness', 'Agility',
+                         'Change of Direction', 'Lead Block', 'Stamina', 'Acceleration']
+    },
+    'G': {
+        'Default': ['Speed', 'Strength', 'Agility', 'Change of Direction', 'Awareness', 'Pass Block',
+                    'Pass Block Power', 'Pass Block Finesse', 'Run Block',
+                    'Run Block Power', 'Run Block Finesse'],
+        'Pass Protector': ['Pass Block', 'Pass Block Power', 'Pass Block Finesse', 'Run Block', 'Run Block Power', 'Run Block Finesse',
+                           'Strength', 'Toughness', 'Impact Block', 'Injury', 'Awareness', 'Lead Block',
+                           'Agility', 'Stamina', 'Speed', 'Acceleration'],
+        'Agile': ['Run Block', 'Run Block Finesse', 'Run Block Power', 'Pass Block', 'Pass Block Finesse', 'Pass Block Power',
+                  'Strength', 'Impact Block', 'Toughness', 'Injury', 'Awareness', 'Lead Block', 'Agility',
+                  'Stamina', 'Acceleration', 'Speed'],
+        'Raw Strength': ['Strength', 'Run Block Power', 'Pass Block Power', 'Impact Block', 'Run Block',
+                         'Pass Block', 'Awareness', 'Speed', 'Acceleration', 'Lead Block'],
+        'Well Rounded': ['Pass Block', 'Pass Block Power', 'Pass Block Finesse', 'Run Block', 'Run Block Power',
+                         'Run Block Finesse', 'Strength', 'Toughness', 'Impact Block', 'Injury', 'Awareness', 'Agility',
+                         'Change of Direction', 'Lead Block', 'Stamina', 'Acceleration']
+    },
+    'C': {
+        'Default': ['Speed', 'Strength', 'Agility', 'Change of Direction', 'Awareness', 'Pass Block',
+                    'Pass Block Power', 'Pass Block Finesse', 'Run Block',
+                    'Run Block Power', 'Run Block Finesse'],
+        'Pass Protector': ['Pass Block', 'Pass Block Power', 'Pass Block Finesse', 'Run Block', 'Run Block Power', 'Run Block Finesse',
+                           'Strength', 'Toughness', 'Impact Block', 'Injury', 'Awareness', 'Lead Block',
+                           'Agility', 'Stamina', 'Speed', 'Acceleration'],
+        'Agile': ['Run Block', 'Run Block Finesse', 'Run Block Power', 'Pass Block', 'Pass Block Finesse', 'Pass Block Power',
+                  'Strength', 'Impact Block', 'Toughness', 'Injury', 'Awareness', 'Lead Block', 'Agility',
+                  'Stamina', 'Acceleration', 'Speed'],
+        'Raw Strength': ['Run Block', 'Run Block Power', 'Run Block Finesse', 'Pass Block', 'Pass Block Power',
+                         'Pass Block Finesse', 'Strength', 'Impact Block', 'Toughness', 'Injury',
+                         'Awareness', 'Lead Block', 'Agility', 'Change of Direction', 'Acceleration', 'Stamina'],
+        'Well Rounded': ['Pass Block', 'Pass Block Power', 'Pass Block Finesse', 'Run Block', 'Run Block Power',
+                         'Run Block Finesse', 'Strength', 'Toughness', 'Impact Block', 'Injury', 'Awareness', 'Agility',
+                         'Change of Direction', 'Lead Block', 'Stamina', 'Acceleration']
+    },
+    'DE': {
+        'Default': ['Speed', 'Acceleration', 'Strength', 'Agility', 'Change of Direction', 'Block Shedding',
+                    'Power Move', 'Finesse Move', 'Tackling', 'Pursuit', 'Hit Power'],
+        'Speed Rusher': ['Power Move', 'Finesse Move', 'Strength', 'Hit Power', 'Toughness', 'Injury', 'Acceleration',
+                         'Speed', 'Stamina', 'Block Shedding', 'Tackling', 'Pursuit', 'Agility', 'Awareness', 'Play Rec'],
+        'Power Rusher': ['Power Move', 'Change of Direction', 'Strength', 'Hit Power', 'Jumping', 'Speed', 'Acceleration',
+                         'Stamina', 'Agility', 'Block Shedding', 'Pursuit', 'Tackling',  'Awareness', 'Play Rec',
+                         'Toughness', 'Injury'],
+        'Pure Power': ['Power Move', 'Change of Direction', 'Strength', 'Hit Power', 'Jumping', 'Speed', 'Acceleration',
+                       'Stamina', 'Agility', 'Block Shedding', 'Pursuit', 'Tackling', 'Awareness', 'Play Rec', 'Injury'],
+        'Edge Setter': ['Power Move', 'Finesse Move', 'Strength', 'Hit Power', 'Toughness', 'Injury', 'Acceleration',
+                        'Stamina', 'Speed', 'Block Shedding', 'Tackling', 'Pursuit', 'Agility', 'Awareness', 'Play Rec' ]
+    },
+    'DT': {
+        'Default': ['Speed', 'Acceleration', 'Strength', 'Block Shedding',
+                    'Power Move', 'Finesse Move', 'Tackling', 'Pursuit', 'Hit Power',
+                    'Awareness'],
+        'Gap Specialist': ['Strength', 'Injury', 'Toughness', 'Hit Power', 'Block Shedding', 'Tackling', 'Pursuit',
+                           'Agility', 'Power Move', 'Finesse Move', 'Acceleration', 'Stamina',  'Speed', 'Awareness', 'Play Rec'],
+        'Pure Power': ['Power Move', 'Change of Direction', 'Strength', 'Hit Power', 'Jumping', 'Speed', 'Acceleration', 'Stamina', 'Agility',
+                       'Block Shedding', 'Pursuit', 'Tackling', 'Awareness', 'Play Rec', 'Injury', 'Toughness'],
+        'Power Rusher': ['Power Move', 'Finesse Move', 'Strength', 'Hit Power', 'Toughness', 'Injury', 'Acceleration', 'Speed', 'Stamina', 'Block Shedding', 'Tackling',
+                         'Pursuit', 'Agility', 'Awareness', 'Play Rec'],
+        'Speed Rusher': ['Strength', 'Toughness', 'Injury', 'Hit Power', 'Block Shedding', 'Tackling',
+                         'Pursuit', 'Agility', 'Power Move', 'Finesse Move', 'Acceleration', 'Stamina',
+                         'Speed', 'Play Rec', 'Awareness']
+    },
+    'OLB': {
+        'Default': ['Speed', 'Acceleration', 'Strength', 'Agility', 'Change of Direction', 'Tackling',
+                    'Hit Power', 'Block Shedding', 'Pursuit', 'Man Coverage',
+                    'Zone Coverage', 'Play Rec', 'Awareness'],
+        'Signal Caller': ['Acceleration', 'Speed', 'Stamina', 'Zone Coverage',
+                          'Press', 'Man Coverage', 'Tackling', 'Pursuit', 'Block Shedding', 'Awareness', 'Play Rec',
+                          'Strength', 'Hit Power', 'Toughness', 'Jumping', 'Injury', 'Power Move', 'Finesse Move'],
+        'Thumper': ['Awareness', 'Play Rec', 'Acceleration', 'Speed', 'Change of Direction', 'Agility', 'Stamina',
+                    'Strength', 'Hit Power', 'Toughness', 'Jumping', 'Injury', 'Tackling', 'Pursuit', 'Block Shedding',
+                    'Zone Coverage', 'Man Coverage', 'Finesse Move', 'Power Move'],
+        'Lurker': ['Speed', 'Acceleration', 'Change of Direction', 'Agility', 'Stamina', 'Zone Coverage',
+                   'Man Coverage', 'Catching', 'Spec Catch', 'Press', 'Tackling', 'Pursuit', 'Block Shedding',
+                   'Awareness', 'Play Rec', 'Hit Power', 'Injury', 'Jumping', 'Strength', 'Finesse Move', 'Power Move']
+    },
+    'MLB': {
+        'Default': ['Speed', 'Acceleration', 'Agility', 'Change of Direction', 'Strength', 'Awareness', 'Tackling',
+                    'Hit Power', 'Block Shedding', 'Pursuit', 'Pursuit', 'Block Shedding', 'Play Rec'],
+        'Signal Caller': ['Awareness', 'Play Rec', 'Speed', 'Acceleration', 'Change of Direction', 'Agility', 'Stamina',
+                          'Strength', 'Hit Power', 'Toughness', 'Jumping', 'Injury', 'Tackling', 'Pursuit',
+                          'Block Shedding', 'Zone Coverage', 'Man Coverage', 'Finesse Move', 'Power Move'],
+        'Thumper': ['Awareness', 'Play Rec', 'Acceleration', 'Speed', 'Change of Direction', 'Agility', 'Stamina',
+                    'Strength', 'Hit Power', 'Toughness', 'Jumping', 'Injury', 'Tackling', 'Pursuit', 'Block Shedding',
+                    'Zone Coverage', 'Man Coverage', 'Finesse Move', 'Power Move'],
+        'Lurker': ['Awareness', 'Play Rec', 'Speed', 'Acceleration', 'Change of Direction', 'Agility', 'Stamina', 'Strength',
+                   'Hit Power', 'Jumping', 'Injury', 'Tackling', 'Pursuit', 'Block Shedding',
+                   'Zone Coverage', 'Man Coverage', 'Catching', 'Finesse Move', 'Power Move']
+    },
+    'CB': {
+        'Default': ['Speed', 'Acceleration', 'Agility', 'Change of Direction', 'Awareness', 'Man Coverage',
+                    'Zone Coverage', 'Press', 'Catching', 'Jumping', 'Tackling', 'Play Rec'],
+        'Boundary': ['Man Coverage', 'Press', 'Change of Direction', 'Zone Coverage', 'Play Rec', 'Awareness', 'Speed',
+                     'Acceleration', 'Agility', 'Stamina', 'Catching', 'Catch in Traffic', 'Spec Catch', 'Carrying',
+                     'Jumping', 'Hit Power', 'Strength', 'Injury', 'Pursuit', 'Tackling'],
+        'Zone': ['Man Coverage', 'Press', 'Change of Direction', 'Zone Coverage', 'Play Rec', 'Awareness', 'Speed',
+                 'Acceleration', 'Agility', 'Stamina', 'Catching', 'Catch in Traffic', 'Spec Catch', 'Carrying',
+                 'Jumping', 'Strength', 'Hit Power', 'Injury', 'Pursuit', 'Tackling'],
+        'Bump and Run': ['Man Coverage', 'Press', 'Awareness', 'Change of Direction', 'Zone Coverage',
+                         'Play Rec', 'Speed', 'Acceleration', 'Agility', 'Stamina',
+                         'Catching', 'Catch in Traffic', 'Spec Catch', 'Carrying', 'Jumping',
+                         'Hit Power', 'Strength', 'Injury', 'Tackling', 'Pursuit'],
+        'Field': ['Man Coverage', 'Press', 'Awareness', 'Change of Direction', 'Zone Coverage', 'Play Rec', 'Speed',
+                  'Acceleration', 'Agility', 'Stamina', 'Catching', 'Catch in Traffic', 'Spec Catch', 'Carrying',
+                  'Jumping', 'Hit Power', 'Strength', 'Injury', 'Tackling', 'Pursuit']
+    },
+    'FS': {
+        'Default': ['Speed', 'Acceleration', 'Agility', 'Change of Direction', 'Awareness', 'Zone Coverage',
+                    'Man Coverage', 'Play Rec', 'Catching', 'Tackling', 'Hit Power', 'Jumping'],
+        'Box Specialist': ['Awareness', 'Play Rec', 'Zone Coverage', 'Man Coverage', 'Press', 'Speed', 'Acceleration',
+                           'Stamina', 'Pursuit', 'Tackling', 'Block Shedding', 'Strength', 'Hit Power', 'Toughness', 'Jumping', 'Catching',
+                           'Catch in Traffic', 'Spec Catch', 'Carrying'],
+        'Coverage Specialist': ['Zone Coverage', 'Awareness', 'Play Rec', 'Man Coverage', 'Press', 'Change of Direction',
+                                'Speed', 'Acceleration', 'Agility', 'Stamina', 'Pursuit', 'Tackling', 'Hit Power', 'Strength', 'Jumping',
+                               'Catching', 'Carrying', 'Catch in Traffic', 'Spec Catch'],
+        'Hybrid': ['Zone Coverage', 'Tackling', 'Speed', 'Acceleration', 'Agility', 'Play Rec',
+                   'Awareness', 'Man Coverage', 'Catching', 'Hit Power', 'Press', 'Stamina', 'Pursuit',
+                   'Strength', 'Injury', 'Jumping', 'Carrying', 'Spec Catch']
+    },
+    'SS': {
+        'Default': ['Speed', 'Acceleration', 'Agility', 'Change of Direction', 'Strength', 'Awareness', 'Tackling',
+                    'Hit Power', 'Zone Coverage', 'Man Coverage', 'Play Rec', 'Block Shedding', 'Jumping', 'Press', 'Stamina'],
+        'Box Specialist': ['Tackling', 'Hit Power', 'Block Shedding', 'Pursuit', 'Strength', 'Toughness', 'Jumping', 'Catching',
+                           'Speed', 'Acceleration', 'Zone Coverage', 'Play Rec', 'Awareness', 'Man Coverage', 'Press', 'Stamina',  'Carrying', 'Spec Catch'],
+        'Coverage Specialist': ['Zone Coverage', 'Man Coverage', 'Play Rec', 'Speed', 'Acceleration', 'Strength',
+                                'Carrying', 'Spec Catch', 'Agility', 'Catching', 'Jumping', 'Awareness', 'Pursuit',
+                                'Press', 'Change of Direction', 'Stamina', 'Tackling', 'Hit Power'],
+        'Hybrid': ['Zone Coverage', 'Tackling', 'Speed', 'Acceleration', 'Agility', 'Play Rec',
+                   'Awareness', 'Man Coverage', 'Catching', 'Hit Power', 'Press', 'Stamina', 'Pursuit',
+                   'Strength', 'Injury', 'Jumping', 'Carrying', 'Spec Catch']
+    },
+    'K': {
+        'Default': ['Kick Power', 'Kick Accuracy', 'Awareness'],
+        'Power Kicker': ['Kick Power', 'Kick Accuracy', 'Awareness', 'Strength'],
+        'Accuracy Kicker': ['Kick Accuracy', 'Kick Power', 'Awareness', 'Agility']
+    },
+    'P': {
+        'Default': ['Kick Power', 'Kick Accuracy', 'Awareness'],
+        'Power Punter': ['Kick Power', 'Kick Accuracy', 'Awareness', 'Strength'],
+        'Accuracy Punter': ['Kick Accuracy', 'Kick Power', 'Awareness', 'Agility']
+    },
+}
+CFB_INPUT_ATTRIBUTES['LE'] = CFB_INPUT_ATTRIBUTES['DE']
+CFB_INPUT_ATTRIBUTES['RE'] = CFB_INPUT_ATTRIBUTES['DE']
+CFB_INPUT_ATTRIBUTES['LOLB'] = CFB_INPUT_ATTRIBUTES['OLB']
+CFB_INPUT_ATTRIBUTES['ROLB'] = CFB_INPUT_ATTRIBUTES['OLB']
+CFB_INPUT_ATTRIBUTES['WILL'] = CFB_INPUT_ATTRIBUTES['OLB']
+CFB_INPUT_ATTRIBUTES['SAM']  = CFB_INPUT_ATTRIBUTES['OLB']
+CFB_INPUT_ATTRIBUTES['MIKE'] = CFB_INPUT_ATTRIBUTES['MLB']
 
-    # Ball Carrier
-    'car': 'Carrying', 'bcv': 'BC Vision', 'elu': 'Elusiveness',
-    'btk': 'Break Tackle', 'trk': 'Trucking', 'sfa': 'Stiff Arm',
-    'jkm': 'Juke Move', 'spm': 'Spin Move', 'ret': 'Kick Return',
+# --- FULL MADDEN 26 ATTRIBUTE LIST PER POSITION (generated output) ---
+MADDEN_ATTRIBUTES = {
+    'QB':  ['Speed', 'Acceleration', 'Agility', 'Change of Direction', 'Strength', 'Stamina', 'Awareness', 'Injury', 'Jumping',
+            'Throw Power', 'Short Acc', 'Med Acc', 'Deep Acc', 'Throw on Run', 'Throw Under Pressure', 'Break Sack', 'Play Action',
+            'Carrying', 'Juke Move', 'Spin Move', 'Trucking', 'Stiff Arm', 'BC Vision', 'Break Tackle'],
+    'HB':  ['Speed', 'Acceleration', 'Agility', 'Change of Direction', 'Strength', 'Stamina', 'Awareness', 'Injury', 'Jumping',
+            'Carrying', 'Trucking', 'Elusiveness', 'BC Vision', 'Break Tackle', 'Stiff Arm', 'Juke Move', 'Spin Move', 'Catching',
+            'Catch in Traffic', 'Short Route', 'Med Route', 'Pass Block', 'Kick Return'],
+    'FB':  ['Speed', 'Acceleration', 'Agility', 'Change of Direction', 'Strength', 'Stamina', 'Awareness', 'Injury', 'Jumping',
+            'Carrying', 'Trucking', 'Break Tackle', 'Lead Block', 'Pass Block', 'Impact Block', 'Run Block', 'Catching', 'Catch in Traffic'],
+    'WR':  ['Speed', 'Acceleration', 'Agility', 'Change of Direction', 'Strength', 'Stamina', 'Awareness', 'Injury', 'Jumping',
+            'Catching', 'Catch in Traffic', 'Spec Catch', 'Release', 'Short Route', 'Med Route', 'Deep Route', 'Juke Move',
+            'Spin Move', 'Carrying', 'Break Tackle', 'Kick Return'],
+    'TE':  ['Speed', 'Acceleration', 'Agility', 'Change of Direction', 'Strength', 'Stamina', 'Awareness', 'Injury', 'Jumping',
+            'Catching', 'Catch in Traffic', 'Spec Catch', 'Release', 'Short Route', 'Med Route', 'Deep Route', 'Lead Block',
+            'Run Block', 'Run Block Power', 'Run Block Finesse', 'Pass Block', 'Pass Block Power', 'Pass Block Finesse',
+            'Impact Block', 'Trucking', 'Stiff Arm', 'Break Tackle'],
+    'OT':  ['Speed', 'Acceleration', 'Agility', 'Change of Direction', 'Strength', 'Stamina', 'Awareness', 'Injury', 'Jumping',
+            'Pass Block', 'Pass Block Power', 'Pass Block Finesse', 'Run Block', 'Run Block Power', 'Run Block Finesse',
+            'Impact Block', 'Lead Block'],
+    'G':   ['Speed', 'Acceleration', 'Agility', 'Change of Direction', 'Strength', 'Stamina', 'Awareness', 'Injury', 'Jumping',
+            'Pass Block', 'Pass Block Power', 'Pass Block Finesse', 'Run Block', 'Run Block Power', 'Run Block Finesse',
+            'Impact Block', 'Lead Block'],
+    'C':   ['Speed', 'Acceleration', 'Agility', 'Change of Direction', 'Strength', 'Stamina', 'Awareness', 'Injury', 'Jumping',
+            'Pass Block', 'Pass Block Power', 'Pass Block Finesse', 'Run Block', 'Run Block Power', 'Run Block Finesse',
+            'Impact Block', 'Lead Block'],
+    'DE':  ['Speed', 'Acceleration', 'Agility', 'Change of Direction', 'Strength', 'Stamina', 'Awareness', 'Injury', 'Jumping',
+            'Block Shedding', 'Power Move', 'Finesse Move', 'Tackling', 'Pursuit', 'Hit Power', 'Play Rec'],
+    'DT':  ['Speed', 'Acceleration', 'Agility', 'Change of Direction', 'Strength', 'Stamina', 'Awareness', 'Injury', 'Jumping',
+            'Block Shedding', 'Power Move', 'Finesse Move', 'Tackling', 'Pursuit', 'Hit Power', 'Play Rec'],
+    'OLB': ['Speed', 'Acceleration', 'Agility', 'Change of Direction', 'Strength', 'Stamina', 'Awareness', 'Injury', 'Jumping',
+            'Tackling', 'Hit Power', 'Block Shedding', 'Power Move', 'Finesse Move', 'Pursuit', 'Man Coverage', 'Zone Coverage', 'Play Rec', 'Press',
+            'Catching', 'Kick Return'],
+    'MLB': ['Speed', 'Acceleration', 'Agility', 'Change of Direction', 'Strength', 'Stamina', 'Awareness', 'Injury', 'Jumping',
+            'Tackling', 'Hit Power', 'Block Shedding', 'Power Move', 'Finesse Move', 'Pursuit', 'Man Coverage', 'Zone Coverage', 'Play Rec'],
+    'CB':  ['Speed', 'Acceleration', 'Agility', 'Change of Direction', 'Strength', 'Stamina', 'Awareness', 'Injury', 'Jumping',
+            'Man Coverage', 'Zone Coverage', 'Press', 'Play Rec', 'Catching', 'Spec Catch', 'Tackling', 'Hit Power', 'Kick Return'],
+    'FS':  ['Speed', 'Acceleration', 'Agility', 'Change of Direction', 'Strength', 'Stamina', 'Awareness', 'Injury', 'Jumping',
+            'Zone Coverage', 'Man Coverage', 'Play Rec', 'Catching', 'Spec Catch', 'Tackling', 'Hit Power', 'Pursuit', 'Block Shedding'],
+    'SS':  ['Speed', 'Acceleration', 'Agility', 'Change of Direction', 'Strength', 'Stamina', 'Awareness', 'Injury', 'Jumping',
+            'Tackling', 'Hit Power', 'Zone Coverage', 'Man Coverage', 'Play Rec', 'Catching', 'Pursuit', 'Block Shedding', 'Press'],
+    'K':   ['Speed', 'Acceleration', 'Strength', 'Stamina', 'Awareness', 'Injury', 'Kick Power', 'Kick Accuracy'],
+    'P':   ['Speed', 'Acceleration', 'Strength', 'Stamina', 'Awareness', 'Injury', 'Kick Power', 'Kick Accuracy'],
+}
+MADDEN_ATTRIBUTES['LE']   = MADDEN_ATTRIBUTES['DE']
+MADDEN_ATTRIBUTES['RE']   = MADDEN_ATTRIBUTES['DE']
+MADDEN_ATTRIBUTES['LOLB'] = MADDEN_ATTRIBUTES['OLB']
+MADDEN_ATTRIBUTES['ROLB'] = MADDEN_ATTRIBUTES['OLB']
+MADDEN_ATTRIBUTES['WILL'] = MADDEN_ATTRIBUTES['OLB']
+MADDEN_ATTRIBUTES['SAM']  = MADDEN_ATTRIBUTES['OLB']
+MADDEN_ATTRIBUTES['MIKE'] = MADDEN_ATTRIBUTES['MLB']
 
-    # Receiving
-    'cth': 'Catching', 'cit': 'Catch in Traffic', 'spc': 'Spec Catch',
-    'rls': 'Release', 'jmp': 'Jumping',
-    'srr': 'Short Route', 'mrr': 'Med Route', 'drr': 'Deep Route', 'rte': 'Route Running',
+# Add 'Change of Direction' and 'Toughness' as universal generated attributes
+# (these exist in Madden 26 player creation but aren't always listed per-position above)
+_UNIVERSAL_EXTRA = ['Change of Direction', 'Toughness']
 
-    # Blocking
-    'rbk': 'Run Block', 'rbp': 'Run Block Power', 'rbf': 'Run Block Finesse',
-    'pbk': 'Pass Block', 'pbp': 'Pass Block Power', 'pbf': 'Pass Block Finesse',
-    'ibl': 'Impact Block', 'lbk': 'Lead Block',
+# --- CFB 26 ARCHETYPES (user selects on input screen) ---
+CFB_ARCHETYPES = {
+    'QB':  ['Pocket Passer', 'Dual Threat', 'Pure Runner', 'Backfield Creator'],
+    'HB':  ['East/West Playmaker', 'Contact Seeker', 'Backfield Threat', 'North/South Receiver', 'North/South Blocker', 'Elusive Bruiser'],
+    'FB':  ['Blocking FB', 'Utility'],
+    'WR':  ['Route Artist', 'Speedster', 'Physical Route Runner', 'Elusive Route Runner', 'Gitty Possession', 'Contested Specialist'],
+    'TE':  ['Vertical Threat', 'Pure Blocker', 'Pure Possession'],
+    'OT':  ['Pass Protector', 'Agile', 'Raw Strength', 'Well Rounded'],
+    'G':   ['Pass Protector', 'Agile', 'Raw Strength', 'Well Rounded'],
+    'C':   ['Pass Protector', 'Agile', 'Raw Strength', 'Well Rounded'],
+    'DE':  ['Speed Rusher', 'Power Rusher', 'Pure Power', 'Edge Setter'],
+    'DT':  ['Gap Specialist', 'Speed Rusher', 'Power Rusher', 'Pure Power'],
+    'OLB': ['Signal Caller', 'Thumper', 'Lurker'],
+    'MLB': ['Signal Caller', 'Thumper', 'Lurker'],
+    'CB':  ['Boundary', 'Zone', 'Bump and Run', 'Field'],
+    'FS':  ['Box Specialist', 'Coverage Specialist', 'Hybrid'],
+    'SS':  ['Box Specialist', 'Coverage Specialist', 'Hybrid'],
+    'K':   ['Power Kicker', 'Accuracy Kicker'],
+    'P':   ['Power Punter', 'Accuracy Punter'],
+}
+CFB_ARCHETYPES['LE']   = CFB_ARCHETYPES['DE']
+CFB_ARCHETYPES['RE']   = CFB_ARCHETYPES['DE']
+CFB_ARCHETYPES['LOLB'] = CFB_ARCHETYPES['OLB']
+CFB_ARCHETYPES['ROLB'] = CFB_ARCHETYPES['OLB']
+CFB_ARCHETYPES['WILL'] = CFB_ARCHETYPES['OLB']
+CFB_ARCHETYPES['SAM']  = CFB_ARCHETYPES['OLB']
+CFB_ARCHETYPES['MIKE'] = CFB_ARCHETYPES['MLB']
 
-    # Defense
-    'tak': 'Tackling', 'pow': 'Hit Power', 'pmv': 'Power Move', 'fmv': 'Finesse Move',
-    'bsh': 'Block Shedding', 'pur': 'Pursuit', 'prc': 'Play Rec',
-    'mcv': 'Man Coverage', 'zcv': 'Zone Coverage', 'prs': 'Press',
-    'tgh': 'Toughness',
-
-    # Kicking
-    'kpw': 'Kick Power', 'kac': 'Kick Accuracy'
+# --- CFB → MADDEN ARCHETYPE TRANSLATION ---
+# Maps CFB 26 archetype to closest Madden 26 archetype label for creation mode
+CFB_TO_MADDEN_ARCHETYPE = {
+    # QB
+    'Pocket Passer':      'Strong Arm',
+    'Dual Threat':        'Scrambler',
+    'Pure Runner':        'Scrambler',
+    'Backfield Creator':  'Improviser',
+    # HB
+    'East/West Playmaker':       'Elusive Back',
+    'Contact Seeker':         'Power Back',
+    'Backfield Threat':     'Receiving Back',
+    'North/South Receiver': 'Receiving Back',
+    'North/South Blocker': 'Receiving Back',
+    'Elusive Bruiser':           'Balanced',
+    # FB
+    'Blocking':        'Blocking',
+    'Utility':          'Utility',
+    # WR
+    'Route Artist':       'Route Runner',
+    'Speedster':        'Deep Threat',
+    'Physical WR':        'Physical',
+    'Gadget':               'Slot',
+    'Gitty Possession':         'Possession',
+    # TE
+    'Vertical Threat':       'Receiving',
+    'Pure Blocker':        'Blocking',
+    'Pure Possession':          'Possession',
+    # OL
+    'Pass Protector':     'Pass Protector',
+    'Raw Strength':        'Power',
+    'Well Rounded':        'Balanced',
+    'Agile':         'Agile',
+    # DE
+    'Speed Rusher':       'Speed Rusher',
+    'Power Rusher':       'Power Rusher',
+    'Edge Setter':        'Run Stopper',
+    'Hybrid DE':          'Hybrid',
+    # DT
+    'Gap Specialist':             'Run Stuffer',
+    '3-Tech':             'Pass Rusher',
+    'Run Stuffer':        'Run Stuffer',
+    'Pass Rusher':        'Pass Rusher',
+    # LB
+    'Pass Rusher OLB':    'Pass Rusher',
+    'Thumper':    'Run Stopper',
+    'Lurker':       'Coverage',
+    'Signal Caller':      'Field General',
+    'Run Stopper MLB':    'Run Stopper',
+    'Coverage MLB':       'Coverage',
+    # CB
+    'Boundary':       'Slot',
+    'Zone':            'Zone Cover',
+    'Bump and Run':           'Man Cover',
+    'Field':            'Man Cover',
+    # S
+    'Coverage Specialist':        'Zone',
+    'Hybrid':          'Hybrid',
+    'Box Specialist':             'Run Support',
+    # K/P
+    'Power Kicker':       'Power',
+    'Accuracy Kicker':    'Accuracy',
+    'Power Punter':       'Power',
+    'Accuracy Punter':    'Accuracy',
 }
 
-SCHOOL_MAP = {
-    "osu": "Ohio State", "mich": "Michigan", "bama": "Alabama", "ala": "Alabama",
-    "fsu": "Florida State", "usc": "USC", "lsu": "LSU", "unc": "North Carolina",
-    "psu": "Penn State", "msu": "Michigan State", "okla": "Oklahoma", "ou": "Oklahoma",
-    "tex": "Texas", "ut": "Texas", "a&m": "Texas A&M", "nd": "Notre Dame",
-    "uga": "Georgia", "wash": "Washington", "ore": "Oregon", "mia": "Miami",
-    "fl": "Florida", "fla": "Florida", "tenn": "Tennessee", "uk": "Kentucky",
-    "aub": "Auburn", "clem": "Clemson", "vt": "Virginia Tech", "uva": "Virginia",
-    "nc state": "North Carolina State", "az": "Arizona", "asu": "Arizona State",
-    "miss st": "Mississippi State", "ole miss": "Ole Miss", "smu": "SMU", "tcu": "TCU"
+# --- CFB 26 QB THROWING MOTIONS → MADDEN 26 THROWING STYLES ---
+# CFB 26 motion options as seen in game
+# NOTE: Add/adjust CFB motion labels here if the game updates them
+CFB_QB_MOTIONS = [
+    'Default',
+    'Over the Top',
+    'Three Quarters',
+    'Lower Three Quarters',
+    'High Three Quarters',
+    'Low Three Quarters',
+]
+
+# Madden 26 throwing style options (numbered animations)
+# NOTE: Add new Madden style numbers here if EA updates the game
+MADDEN_THROWING_STYLES = {
+    'Over the Top':          [f'Over the Top {i}' for i in range(1, 18)],       # 1-17
+    'Three Quarters':        [f'Three Quarters {i}' for i in range(1, 7)],      # 1-6
+    'Lower Three Quarters':  [f'Lower Three Quarters {i}' for i in range(1, 3)],# 1-2
+    'High Three Quarters':   [f'High Three Quarters {i}' for i in range(1, 15)],# 1-14
+    'Low Three Quarters':    [f'Low Three Quarters {i}' for i in range(1, 6)],  # 1-5
+    'Default':               ['Default'],
+}
+
+# CFB motion → Madden style category mapping (best-fit translation)
+# NOTE: Adjust these mappings if needed to better match real player animations
+CFB_TO_MADDEN_MOTION_MAP = {
+    'Default':            'Three Quarters',
+    'Over the Top':       'Over the Top',
+    'Three Quarters':     'Three Quarters',
+    'Lower Three Quarters': 'Lower Three Quarters',
+    'High Three Quarters':  'High Three Quarters',
+    'Low Three Quarters':   'Low Three Quarters',
+}
+
+# --- SCHOOL / CONFERENCE DATA ---
+# NOTE: Add more schools here — currently contains top ~40 programs + Power 4 lists
+# Format: 'School Name': draft_boost (positive = higher draft, negative = lower)
+SCHOOL_DRAFT_BOOST = {
+    # Elite blue-chip programs
+    'Alabama':          2.5, 'Ohio State':       2.5, 'Georgia':          2.5,
+    'Clemson':          2.0, 'LSU':              2.0, 'Michigan':         2.0,
+    'Penn State':       1.8, 'Notre Dame':       1.8, 'Oklahoma':         1.8,
+    'Texas':            1.8, 'Florida':          1.5, 'Oregon':           1.5,
+    'USC':              1.5, 'Florida State':    1.5, 'Miami':            1.3,
+    'Tennessee':        1.3, 'Texas A&M':        1.3, 'Auburn':           1.2,
+    'North Carolina':   1.2, 'Washington':       1.2, 'Utah':             1.0,
+    'Wisconsin':        1.0, 'Iowa':             1.0, 'Minnesota':        0.8,
+    'Kentucky':         0.8, 'Ole Miss':         0.8, 'Mississippi State':0.8,
+    'Arkansas':         0.7, 'Missouri':         0.7, 'Vanderbilt':       0.5,
+    'Arizona State':    0.7, 'TCU':              0.7, 'Baylor':           0.7,
+    'Oklahoma State':   0.7, 'Kansas State':     0.7, 'Iowa State':       0.7,
+    'Pittsburgh':       0.7, 'Virginia Tech':    0.7, 'Wake Forest':      0.6,
+    'NC State':         0.6, 'Louisville':       0.6, 'Syracuse':         0.5,
+    # G5 / Mid-major (slight negative — hidden gem potential)
+    # NOTE: Add more G5 schools here if desired
+    'UCF':              -0.3, 'Boise State':     -0.3, 'Memphis':         -0.5,
+    'Tulane':           -0.5, 'UTSA':            -0.8, 'FIU':             -1.0,
+    'App State':        -0.5, 'Coastal Carolina':-0.5,
+}
+
+POWER4_CONFERENCES = ['SEC', 'Big Ten', 'Big 12', 'ACC', 'Big East']
+# NOTE: Add conference field to player input if you want conference-based boosts active
+# Currently school name is used as the proxy for conference tier
+
+# --- POSITIONS LIST ---
+ALL_POSITIONS = ['QB', 'HB', 'FB', 'WR', 'TE', 'OT', 'G', 'C',
+                 'DE', 'LE', 'RE', 'DT', 'OLB', 'LOLB', 'ROLB',
+                 'MLB', 'WILL', 'MIKE', 'SAM', 'CB', 'FS', 'SS',
+                 'K', 'P']
+
+CLASS_OPTIONS = [ 'SO (RS)', 'JR', 'JR (RS)', 'SR', 'SR (RS)']
+ROUND_OPTIONS  = ['1st Round', '2nd Round', '3rd Round', '4th Round',
+                  '5th Round', '6th Round', '7th Round', 'UDFA']
+DEV_TRAIT_OPTIONS = ['Auto', 'Normal', 'Star', 'Superstar', 'X-Factor']
+
+# --- MADDEN 26 ABBREVIATED ATTRIBUTE KEY ---
+# Maps short Madden abbreviation → internal full attribute name used in MADDEN_ATTRIBUTES
+MADDEN_ATTR_ABBREV = {
+    'OVR': 'OVR',               # calculated separately
+    'SPD': 'Speed',
+    'ACC': 'Acceleration',
+    'AGI': 'Agility',
+    'COD': 'Change of Direction',  # generated from Agility
+    'STR': 'Strength',
+    'AWR': 'Awareness',
+    'CAR': 'Carrying',
+    'BCV': 'BC Vision',
+    'BTK': 'Break Tackle',
+    'TRK': 'Trucking',
+    'SFA': 'Stiff Arm',
+    'SPM': 'Spin Move',
+    'JKM': 'Juke Move',
+    'CTH': 'Catching',
+    'CIT': 'Catch in Traffic',
+    'SPC': 'Spec Catch',
+    'SRR': 'Short Route',
+    'MRR': 'Med Route',
+    'DRR': 'Deep Route',
+    'RLS': 'Release',
+    'JMP': 'Jumping',
+    'THP': 'Throw Power',
+    'SAC': 'Short Acc',
+    'MAC': 'Med Acc',
+    'DAC': 'Deep Acc',
+    'RUN': 'Throw on Run',
+    'TUP': 'Throw Under Pressure',
+    'BSK': 'Break Sack',
+    'PAC': 'Play Action',
+    'PBK': 'Pass Block',
+    'PBP': 'Pass Block Power',
+    'PBF': 'Pass Block Finesse',
+    'RBK': 'Run Block',
+    'RBP': 'Run Block Power',
+    'RBF': 'Run Block Finesse',
+    'LBK': 'Lead Block',
+    'IBL': 'Impact Block',
+    'PRC': 'Play Rec',
+    'TAK': 'Tackling',
+    'POW': 'Hit Power',
+    'BSH': 'Block Shedding',
+    'FMV': 'Finesse Move',
+    'PMV': 'Power Move',
+    'PUR': 'Pursuit',
+    'MCV': 'Man Coverage',
+    'ZCV': 'Zone Coverage',
+    'PRS': 'Press',
+    'RET': 'Kick Return',
+    'KPW': 'Kick Power',
+    'KAC': 'Kick Accuracy',
+    'STA': 'Stamina',
+    'TGH': 'Toughness',
+    'INJ': 'Injury',
+    'LS':  'Long Snapper',      # special — only for LS position
+}
+
+# Reverse map: full name → abbreviation
+MADDEN_ABBREV_FROM_FULL = {v: k for k, v in MADDEN_ATTR_ABBREV.items() if k != 'OVR'}
+
+RACE_OPTIONS = [
+    'Dark African American', 'Medium African American', 'Light African American',
+    'White', 'Hispanic', 'Asian', 'Pacific Islander'
+]
+
+# =============================================================================
+# SECTION 2: EQUIPMENT GENERATION
+# =============================================================================
+# NOTE: All equipment names below are approximations of Madden 26 creation mode
+# options. Update any category as needed to match exact in-game names.
+
+# --- HELMETS (shell styles only) ---
+# NOTE: Verify these shell names match Madden 26 exactly — update as needed
+HELMET_SHELLS = [
+    'Riddell SpeedFlex', 'Riddell Axiom', 'Riddell Speed',
+    'Schutt F7', 'Schutt Air XP', 'Schutt Vengeance',
+    'VICIS Zero2', 'VICIS Zero1',
+    'Xenith Shadow XR', 'Xenith Orbit',
+    'Adams F50',
+]
+
+# Facemask options per position group
+# NOTE: Add or remove facemask styles per position group as needed
+FACEMASKS_SKILL   = ['ROPO', 'ROPO-SW', 'ROPO-DW', 'OPO', 'RB-DW', 'FM-R']
+FACEMASKS_OL      = ['DW', 'DW-ROP', 'SW', 'OPO-XL', 'WTX-SW', 'QUAD-S']
+FACEMASKS_DL      = ['DW', 'DW-ROP', 'SW', 'ROPO-DW', 'WTX-SW', 'OPO-XL']
+FACEMASKS_KICKER  = ['ROPO', 'FM-R', 'OPO']
+
+POSITION_FACEMASK_MAP = {
+    'QB': FACEMASKS_SKILL, 'HB': FACEMASKS_SKILL, 'FB': FACEMASKS_SKILL,
+    'WR': FACEMASKS_SKILL, 'TE': FACEMASKS_SKILL,
+    'OT': FACEMASKS_OL, 'G': FACEMASKS_OL, 'C': FACEMASKS_OL,
+    'DE': FACEMASKS_DL, 'LE': FACEMASKS_DL, 'RE': FACEMASKS_DL,
+    'DT': FACEMASKS_DL,
+    'OLB': FACEMASKS_DL, 'LOLB': FACEMASKS_DL, 'ROLB': FACEMASKS_DL,
+    'MLB': FACEMASKS_DL, 'WILL': FACEMASKS_DL, 'MIKE': FACEMASKS_DL, 'SAM': FACEMASKS_DL,
+    'CB': FACEMASKS_SKILL, 'FS': FACEMASKS_SKILL, 'SS': FACEMASKS_SKILL,
+    'K': FACEMASKS_KICKER, 'P': FACEMASKS_KICKER,
+}
+
+# --- VISORS ---
+VISOR_OPTIONS = ['None', 'Dark', 'Oakley Clear', 'Smoke', 'Oakley Dark',
+                 'Oakley Prizm', 'Clear', 'Oakley Smoke']
+
+# Visor probability by position (chance of having a visor at all)
+# NOTE: Adjust weights as desired
+VISOR_CHANCE = {
+    'QB': 0.4, 'HB': 0.5, 'FB': 0.3, 'WR': 0.6, 'TE': 0.5,
+    'OT': 0.4, 'G': 0.35, 'C': 0.3,
+    'DE': 0.55, 'LE': 0.55, 'RE': 0.55, 'DT': 0.4,
+    'OLB': 0.5, 'LOLB': 0.5, 'ROLB': 0.5, 'MLB': 0.45,
+    'WILL': 0.5, 'MIKE': 0.45, 'SAM': 0.5,
+    'CB': 0.65, 'FS': 0.55, 'SS': 0.5,
+    'K': 0.2, 'P': 0.2,
+}
+
+# --- GLOVES ---
+# NOTE: Verify exact brand/model names in Madden 26 creation — update as needed
+GLOVE_BRANDS = [
+    'Nike Vapor Jet 7.0', 'Nike Vapor Jet 6.0',
+    'Under Armour Spotlight', 'Under Armour F8',
+    'Cutters Rev Pro 4.0', 'Cutters Force 3.0',
+    'Adidas Freak Ultra', 'Adidas Freak Max 2.0',
+    'Battle Ultra-Stick', 'Battle Double Threat',
+    'Grip Boost Stealth Pro 4.0',
+]
+
+# Glove probability by position — QBs rarely wear gloves in reality
+# NOTE: Probabilities are rough NFL averages — adjust as desired
+GLOVE_CHANCE = {
+    'QB': 0.05, 'HB': 0.80, 'FB': 0.60, 'WR': 0.90, 'TE': 0.75,
+    'OT': 0.65, 'G': 0.65, 'C': 0.60,
+    'DE': 0.70, 'LE': 0.70, 'RE': 0.70, 'DT': 0.65,
+    'OLB': 0.70, 'LOLB': 0.70, 'ROLB': 0.70, 'MLB': 0.70,
+    'WILL': 0.70, 'MIKE': 0.70, 'SAM': 0.70,
+    'CB': 0.85, 'FS': 0.80, 'SS': 0.75,
+    'K': 0.10, 'P': 0.10,
+}
+
+# Race-influenced glove preference adjustments (additive to base chance)
+# Based on real NFL equipment trend observations
+# NOTE: Adjust these offsets as desired
+RACE_GLOVE_ADJUST = {
+    'Dark African American':   0.05,
+    'Medium African American': 0.05,
+    'Light African American':  0.03,
+    'White':                  -0.05,
+    'Hispanic':                0.00,
+    'Asian':                  -0.02,
+    'Pacific Islander':        0.02,
+}
+
+# --- SHOES ---
+# NOTE: Verify exact shoe names in Madden 26 — update as needed
+SHOE_BRANDS = [
+    'Nike Alpha Menace', 'Nike Vapor Edge Pro',
+    'Adidas Adizero', 'Adidas Freak Carbon Low',
+    'Under Armour Highlight MC', 'Under Armour Clone Magnetico',
+    'New Balance Burn X3', 'New Balance 4040v5',
+    'Jordan 1 Low', 'Jordan Franchise',
+]
+SHOE_CUTS = ['Low Top', 'Mid Top', 'High Top']
+
+# Position-based shoe cut probability
+# NOTE: Linemen historically prefer high tops for ankle support
+SHOE_CUT_WEIGHTS = {
+    'QB':  [0.7, 0.2, 0.1], 'HB':  [0.7, 0.2, 0.1], 'FB':  [0.5, 0.3, 0.2],
+    'WR':  [0.8, 0.15, 0.05], 'TE': [0.5, 0.3, 0.2],
+    'OT':  [0.2, 0.3, 0.5], 'G':   [0.2, 0.3, 0.5], 'C':   [0.2, 0.3, 0.5],
+    'DE':  [0.4, 0.3, 0.3], 'LE':  [0.4, 0.3, 0.3], 'RE':  [0.4, 0.3, 0.3],
+    'DT':  [0.3, 0.3, 0.4],
+    'OLB': [0.5, 0.3, 0.2], 'LOLB':[0.5, 0.3, 0.2], 'ROLB':[0.5, 0.3, 0.2],
+    'MLB': [0.5, 0.3, 0.2], 'WILL':[0.5, 0.3, 0.2], 'MIKE':[0.5, 0.3, 0.2], 'SAM':[0.5, 0.3, 0.2],
+    'CB':  [0.75, 0.2, 0.05], 'FS': [0.6, 0.3, 0.1], 'SS':  [0.5, 0.3, 0.2],
+    'K':   [0.8, 0.15, 0.05], 'P':  [0.8, 0.15, 0.05],
+}
+
+# --- TOWELS ---
+TOWEL_POSITIONS  = ['Left Hip', 'Right Hip', 'Center', 'None']
+# Towel probability: skill positions & LBs more likely
+TOWEL_CHANCE = {
+    'QB': 0.15, 'HB': 0.40, 'FB': 0.20, 'WR': 0.30, 'TE': 0.35,
+    'OT': 0.10, 'G': 0.10, 'C': 0.10,
+    'DE': 0.20, 'LE': 0.20, 'RE': 0.20, 'DT': 0.15,
+    'OLB': 0.35, 'LOLB': 0.35, 'ROLB': 0.35, 'MLB': 0.35,
+    'WILL': 0.35, 'MIKE': 0.35, 'SAM': 0.35,
+    'CB': 0.20, 'FS': 0.20, 'SS': 0.25,
+    'K': 0.05, 'P': 0.05,
+}
+# Race-influenced towel placement preference
+# NOTE: Based on general NFL trend observations — adjust as needed
+RACE_TOWEL_WEIGHTS = {
+    'Dark African American':   [0.3, 0.3, 0.3, 0.1],
+    'Medium African American': [0.3, 0.3, 0.25, 0.15],
+    'Light African American':  [0.25, 0.3, 0.3, 0.15],
+    'White':                   [0.2, 0.2, 0.2, 0.4],
+    'Hispanic':                [0.25, 0.25, 0.25, 0.25],
+    'Asian':                   [0.2, 0.2, 0.2, 0.4],
+    'Pacific Islander':        [0.25, 0.25, 0.3, 0.2],
+}
+
+# --- SLEEVES (arm sleeves) ---
+SLEEVE_OPTIONS  = ['None', 'Short Left', 'Short Right', 'Short Both',
+                   'Long Left', 'Long Right', 'Long Both']
+# Sleeve probability: skill players and DBs more likely
+SLEEVE_CHANCE = {
+    'QB': 0.25, 'HB': 0.35, 'FB': 0.20, 'WR': 0.40, 'TE': 0.35,
+    'OT': 0.30, 'G': 0.30, 'C': 0.25,
+    'DE': 0.30, 'LE': 0.30, 'RE': 0.30, 'DT': 0.25,
+    'OLB': 0.35, 'LOLB': 0.35, 'ROLB': 0.35, 'MLB': 0.35,
+    'WILL': 0.35, 'MIKE': 0.35, 'SAM': 0.35,
+    'CB': 0.45, 'FS': 0.40, 'SS': 0.40,
+    'K': 0.15, 'P': 0.15,
+}
+
+# --- TAPE / SPAT ---
+# Spat = shoe-tape that wraps over cleats
+# Applied per shoe (left, right, or both)
+SPAT_OPTIONS = ['None', 'Left Only', 'Right Only', 'Both']
+SPAT_CHANCE = {
+    'QB': 0.05, 'HB': 0.25, 'FB': 0.20, 'WR': 0.20, 'TE': 0.25,
+    'OT': 0.30, 'G': 0.30, 'C': 0.30,
+    'DE': 0.30, 'LE': 0.30, 'RE': 0.30, 'DT': 0.30,
+    'OLB': 0.25, 'LOLB': 0.25, 'ROLB': 0.25, 'MLB': 0.25,
+    'WILL': 0.25, 'MIKE': 0.25, 'SAM': 0.25,
+    'CB': 0.15, 'FS': 0.15, 'SS': 0.20,
+    'K': 0.05, 'P': 0.05,
+}
+
+WRIST_BAND_OPTIONS = ['None', 'Left Wrist', 'Right Wrist', 'Both Wrists']
+WRIST_BAND_CHANCE = {
+    'QB': 0.5, 'HB': 0.4, 'FB': 0.3, 'WR': 0.3, 'TE': 0.3,
+    'OT': 0.2, 'G': 0.2, 'C': 0.2,
+    'DE': 0.25, 'LE': 0.25, 'RE': 0.25, 'DT': 0.2,
+    'OLB': 0.3, 'LOLB': 0.3, 'ROLB': 0.3, 'MLB': 0.35,
+    'WILL': 0.3, 'MIKE': 0.35, 'SAM': 0.3,
+    'CB': 0.25, 'FS': 0.25, 'SS': 0.3,
+    'K': 0.15, 'P': 0.15,
 }
 
 
-def normalize_school(raw_name):
-    if not raw_name: return "N/A"
-    clean = raw_name.lower().strip().replace(".", "").replace("_", " ")
-    return SCHOOL_MAP.get(clean, raw_name.title())
+def generate_equipment(pos, race):
+    """Generate randomised Madden 26 equipment for a player."""
+    base_pos = pos  # normalise aliases below
+    for alias, real in [('LE','DE'),('RE','DE'),('LOLB','OLB'),('ROLB','OLB'),
+                        ('WILL','OLB'),('SAM','OLB'),('MIKE','MLB')]:
+        if pos == alias:
+            base_pos = real
+            break
+
+    equip = {}
+
+    # Helmet & facemask
+    equip['helmet']   = random.choice(HELMET_SHELLS)
+    masks = POSITION_FACEMASK_MAP.get(base_pos, FACEMASKS_SKILL)
+    equip['facemask'] = random.choice(masks)
+
+    # Visor
+    if random.random() < VISOR_CHANCE.get(base_pos, 0.3):
+        # Skill players lean toward tinted/Oakley; linemen lean plain
+        if base_pos in ('CB', 'WR', 'HB', 'SS', 'FS'):
+            weights = [5, 15, 10, 15, 15, 15, 10, 15]
+        else:
+            weights = [15, 10, 20, 10, 10, 10, 20, 5]
+        equip['visor'] = random.choices(VISOR_OPTIONS[1:], weights=weights[1:])[0]
+    else:
+        equip['visor'] = 'None'
+
+    # Gloves
+    base_glove_chance = GLOVE_CHANCE.get(base_pos, 0.5)
+    race_adj = RACE_GLOVE_ADJUST.get(race, 0.0)
+    if random.random() < min(1.0, base_glove_chance + race_adj):
+        equip['gloves'] = random.choice(GLOVE_BRANDS)
+    else:
+        equip['gloves'] = 'None'
+
+    # Shoes (brand + cut)
+    equip['shoe_brand'] = random.choice(SHOE_BRANDS)
+    cut_weights = SHOE_CUT_WEIGHTS.get(base_pos, [0.5, 0.3, 0.2])
+    equip['shoe_cut']   = random.choices(SHOE_CUTS, weights=cut_weights)[0]
+
+    # Towel
+    if random.random() < TOWEL_CHANCE.get(base_pos, 0.15):
+        tw = RACE_TOWEL_WEIGHTS.get(race, [0.25, 0.25, 0.25, 0.25])[:3]
+        total = sum(tw)
+        tw_norm = [x/total for x in tw]
+        equip['towel'] = random.choices(TOWEL_POSITIONS[:3], weights=tw_norm)[0]
+    else:
+        equip['towel'] = 'None'
+
+    # Sleeves
+    if random.random() < SLEEVE_CHANCE.get(base_pos, 0.25):
+        equip['sleeves'] = random.choice(SLEEVE_OPTIONS[1:])
+    else:
+        equip['sleeves'] = 'None'
+
+    # Spat / tape
+    if random.random() < SPAT_CHANCE.get(base_pos, 0.15):
+        equip['spat'] = random.choice(SPAT_OPTIONS[1:])
+    else:
+        equip['spat'] = 'None'
+
+    # Wristband
+    if random.random() < WRIST_BAND_CHANCE.get(base_pos, 0.25):
+        equip['wristband'] = random.choice(WRIST_BAND_OPTIONS[1:])
+    else:
+        equip['wristband'] = 'None'
+
+    return equip
 
 
-# --- 1. LOGIC ENGINE (Moved Up for Import Usage) ---
+# =============================================================================
+# SECTION 3: ROOKIE ENGINE
+# =============================================================================
+
 class RookieEngine:
-    def __init__(self):
-        # 1. CFB 26 ARCHETYPES
-        self.archetypes = {
-            'QB': ['Backfield Creator', 'Pure Runner', 'Dual Threat', 'Pocket Passer'],
-            'HB': ['Elusive Bruiser', 'North/South Blocker', 'East/West Playmaker', 'Backfield Threat',
-                   'North/South Receiver'],
-            'WR': ['Speedster', 'Physical Route Runner', 'Elusive Route Runner', 'Gritty Possession', 'Contested Specialist', 'Gadget', 'Route Artist'],
-            'TE': ['Vertical', 'Gritty Possession', 'Physical Route Runner', 'Possession', 'Pure Blocker'],
-            'OL': ['Raw Strength', 'Pass Protector', 'Agile'],  # OT, G, C (User Defined)
-            'EDGE': ['Speed Rusher', 'Edge Setter', 'Power Rusher', 'Physical Freak'],  # DE, OLB
-            'DT': ['Gap Specialist', 'Physical Freak', 'Power Rusher', 'Speed Rusher'],
-            'LB': ['Lurker', 'Thumper', 'Signal Caller'],  # MLB, WLB, SLB
-            'CB': ['Bump and Run', 'Field', 'Zone', 'Boundary'],
-            'S': ['Coverage Specialist', 'Box Specialist', 'Hybrid'],  # FS, SS
-            'K': ['Power', 'Accuracy'],
-            'P': ['Power', 'Accuracy']
-        }
+    """Core logic for converting CFB 26 players to Madden 26 rookies."""
 
-        # 2. DYNAMIC ATTRIBUTE WEIGHTS (The "Straddle" Logic)
-        self.archetype_weights = {
-            # --- QUARTERBACKS ---
-            'Backfield Creator': {'primary': ['Agility', 'Throw on Run', 'Juke Move', 'Break Sack'],
-                                  'secondary': ['Short Acc', 'Spin Move']},
-            'Pure Runner': {'primary': ['Speed', 'Acceleration', 'Juke Move', 'Carrying'],
-                            'secondary': ['Agility', 'Throw on Run']},
-            'Dual Threat': {'primary': ['Speed', 'Throw on Run', 'Short Acc', 'Break Sack'],
-                            'secondary': ['Med Acc', 'Agility']},
-            'Pocket Passer': {'primary': ['Throw Power', 'Short Acc', 'Med Acc', 'Deep Acc'],
-                              'secondary': ['Play Action', 'Awareness']},
+    # ---- Draft outcome probabilities ----------------------------------------
+    OUTCOME_PROBS = {
+        '1st Round': {'GENERATIONAL': 0.10, 'Standard': 0.75, 'BUST': 0.15},
+        '2nd Round': {'GENERATIONAL': 0.04, 'Standard': 0.76, 'BUST': 0.15, 'SLEEPER': 0.05},
+        '3rd Round': {'Standard': 0.70, 'BUST': 0.12, 'SLEEPER': 0.18},
+        '4th Round': {'Standard': 0.65, 'BUST': 0.12, 'SLEEPER': 0.18, 'GEM': 0.05},
+        '5th Round': {'Standard': 0.60, 'BUST': 0.10, 'SLEEPER': 0.22, 'GEM': 0.08},
+        '6th Round': {'Standard': 0.55, 'BUST': 0.10, 'SLEEPER': 0.25, 'GEM': 0.10},
+        '7th Round': {'Standard': 0.50, 'BUST': 0.08, 'SLEEPER': 0.30, 'GEM': 0.12},
+        'UDFA':      {'Standard': 0.55, 'BUST': 0.05, 'SLEEPER': 0.30, 'GEM': 0.10},
+    }
 
-            # --- HALFBACKS ---
-            'Elusive Bruiser': {'primary': ['Trucking', 'Juke Move', 'Break Tackle'],
-                                'secondary': ['Speed', 'Strength']},
-            'North/South Blocker': {'primary': ['Trucking', 'Impact Block', 'Strength'],
-                                    'secondary': ['Carrying', 'Stiff Arm']},
-            'East/West Playmaker': {'primary': ['Agility', 'Change of Direction', 'Spin Move'],
-                                    'secondary': ['Speed', 'Acceleration']},
-            'Backfield Threat': {'primary': ['Catching', 'Short Route', 'Agility'],
-                                 'secondary': ['Juke Move', 'Speed']},
-            'North/South Receiver': {'primary': ['Trucking', 'Catching', 'Stiff Arm'],
-                                     'secondary': ['Route Running', 'Strength']},
+    # Round ranges: (first_pick, last_pick)
+    ROUND_RANGES = {
+        '1st Round': (1, 32),   '2nd Round': (33, 64),
+        '3rd Round': (65, 96),  '4th Round': (97, 128),
+        '5th Round': (129, 160),'6th Round': (161, 192),
+        '7th Round': (193, 224),'UDFA': (225, 257),
+    }
 
-            # --- RECEIVERS ---
-            'Speedster': {'primary': ['Speed', 'Acceleration', 'Deep Route', 'Agility'],
-                          'secondary': ['Carrying', 'BC Vision']},
-            'Physical Route Runner': {'primary': ['Short Route', 'Med Route', 'Strength'],
-                                      'secondary': ['Catch in Traffic', 'Release']},
-            'Elusive Route Runner': {'primary': ['Short Route', 'Med Route', 'Agility', 'Change of Direction'],
-                                     'secondary': ['Speed', 'Juke Move']},
-            'Gritty Possession': {'primary': ['Catch in Traffic', 'Toughness', 'Sure Hands'],
-                                  'secondary': ['Strength', 'Short Route']},
-            'Contested Specialist': {'primary': ['Spec Catch', 'Jumping', 'Catch in Traffic', 'Height'],
-                                     'secondary': ['Strength', 'Release']},
-            'Gadget': {'primary': ['Speed', 'Acceleration', 'Spin Move', 'Juke Move'],
-                       'secondary': ['Catching', 'Throw Power']},
-            'Route Artist': {'primary': ['Short Route', 'Med Route', 'Deep Route'],
-                             'secondary': ['Agility', 'Release']},
-
-            # --- TIGHT ENDS ---
-            'Vertical': {'primary': ['Speed', 'Deep Route', 'Catching'], 'secondary': ['Jumping', 'Spec Catch']},
-            'Physical Route Runner': {'primary': ['Short Route', 'Med Route', 'Strength'],
-                                      'secondary': ['Catch in Traffic', 'Release']},
-            'Pure Blocker': {'primary': ['Run Block', 'Impact Block', 'Strength'],
-                             'secondary': ['Pass Block', 'Lead Block']},
-            'Possession': {'primary': ['Catching', 'Catch in Traffic'], 'secondary': ['Awareness', 'Short Route']},
-
-            # --- OFFENSIVE LINE (User Defined) ---
-            'Raw Strength': {'primary': ['Run Block Power', 'Strength', 'Impact Block'], 'secondary': ['Run Block']},
-            'Pass Protector': {'primary': ['Pass Block Power', 'Pass Block Finesse'],
-                               'secondary': ['Pass Block', 'Awareness']},
-            'Agile': {'primary': ['Run Block Finesse', 'Agility', 'Lead Block'],
-                      'secondary': ['Run Block', 'Acceleration']},
-
-            # --- DEFENSIVE FRONT (EDGE/DT) ---
-            'Speed Rusher': {'primary': ['Speed', 'Acceleration', 'Finesse Move'],
-                             'secondary': ['Pursuit', 'Tackling']},
-            'Power Rusher': {'primary': ['Strength', 'Power Move', 'Block Shedding'],
-                             'secondary': ['Tackling', 'Hit Power']},
-            'Physical Freak': {'primary': ['Speed', 'Strength', 'Acceleration', 'Jump'],
-                               'secondary': ['Power Move', 'Finesse Move']},
-            'Edge Setter': {'primary': ['Block Shedding', 'Strength', 'Tackling'],
-                            'secondary': ['Play Rec', 'Hit Power']},
-            'Gap Specialist': {'primary': ['Block Shedding', 'Tackling', 'Awareness'],
-                               'secondary': ['Strength', 'Pursuit']},
-
-            # --- LINEBACKERS ---
-            'Lurker': {'primary': ['Zone Coverage', 'Jumping', 'Catching', 'Agility'],
-                       'secondary': ['Tackling', 'Speed']},
-            'Thumper': {'primary': ['Hit Power', 'Tackling', 'Strength', 'Block Shedding'],
-                        'secondary': ['Pursuit', 'Zone Coverage']},
-            'Signal Caller': {'primary': ['Play Rec', 'Awareness', 'Tackling'],
-                              'secondary': ['Zone Coverage', 'Pursuit']},
-
-            # --- CORNERBACKS ---
-            'Bump and Run': {'primary': ['Press', 'Man Coverage', 'Strength'], 'secondary': ['Speed', 'Agility']},
-            'Field': {'primary': ['Zone Coverage', 'Agility', 'Speed'], 'secondary': ['Play Rec', 'Catching']},
-            'Zone': {'primary': ['Zone Coverage', 'Play Rec', 'Awareness'], 'secondary': ['Catching', 'Tackling']},
-            'Boundary': {'primary': ['Man Coverage', 'Press', 'Tackling'], 'secondary': ['Height', 'Jumping']},
-
-            # --- SAFETIES ---
-            'Coverage Specialist': {'primary': ['Zone Coverage', 'Man Coverage', 'Speed'],
-                                    'secondary': ['Play Rec', 'Catching']},
-            'Box Specialist': {'primary': ['Tackling', 'Hit Power', 'Block Shedding'],
-                               'secondary': ['Pursuit', 'Strength']},
-            'Hybrid': {'primary': ['Zone Coverage', 'Tackling', 'Speed'], 'secondary': ['Man Coverage', 'Hit Power']}
-        }
-
-        self.pos_config = {
-            'QB': ['Throw Power', 'Short Acc', 'Med Acc', 'Deep Acc', 'Throw on Run', 'Play Action', 'Throw Under Pressure', 'Carrying', 'Break Sack', 'Change of Direction', 'Juke Move', 'Spin Move', 'BC Vision'],
-            'HB': ['Carrying', 'BC Vision', 'Break Tackle', 'Change of Direction', 'Juke Move', 'Spin Move', 'Stiff Arm', 'Trucking', 'Catching', 'Kick Return', 'Catch in Traffic', 'Jumping', 'Short Route', 'Med Route', 'Deep Route', 'Pass Block', 'Release'],
-            'WR': ['Catching', 'Catch in Traffic', 'Spec Catch', 'Short Route', 'Med Route', 'Deep Route', 'Kick Return', 'Carrying', 'Release', 'Change of Direction', 'Juke Move', 'Spin Move', 'Break Tackle', 'Jumping', 'BC Vision'],
-            'TE': ['Catching', 'Catch in Traffic', 'Spec Catch', 'Carrying', 'Run Block', 'Run Block Power', 'Run Block Finesse', 'Pass Block', 'Pass Block Power', 'Pass Block Finesse', 'Short Route', 'Med Route', 'Deep Route', 'Release', 'BC Vision', 'Lead Block', 'Break Tackle', 'Trucking', 'Stiff Arm', 'Impact Blocking', 'Change of Direction'],
-            'OT': ['Run Block', 'Run Block Power', 'Run Block Finesse', 'Pass Block', 'Pass Block Power', 'Pass Block Finesse', 'Impact Block', 'Change of Direction', 'Lead Block', 'Toughness'],
-            'G': ['Run Block', 'Run Block Power', 'Run Block Finesse', 'Pass Block', 'Pass Block Power', 'Pass Block Finesse', 'Impact Block', 'Change of Direction', 'Lead Block', 'Toughness'],
-            'C': ['Run Block', 'Run Block Power', 'Run Block Finesse', 'Pass Block', 'Pass Block Power', 'Pass Block Finesse', 'Impact Block', 'Change of Direction', 'Lead Block', 'Toughness'],
-            'DT': ['Block Shedding', 'Power Move', 'Finesse Move', 'Tackling', 'Pursuit', 'Hit Power', 'Toughness', 'Play Rec', 'Impact Block'],
-            'DE': ['Block Shedding', 'Power Move', 'Finesse Move', 'Tackling', 'Pursuit', 'Hit Power', 'Toughness', 'Play Rec', 'Impact Block'],
-            'LE': ['Block Shedding', 'Power Move', 'Finesse Move', 'Tackling', 'Pursuit', 'Hit Power', 'Toughness', 'Play Rec', 'Impact Block'],
-            'RE': ['Block Shedding', 'Power Move', 'Finesse Move', 'Tackling', 'Pursuit', 'Hit Power', 'Toughness', 'Play Rec', 'Impact Block'],
-            'OLB': ['Tackling', 'Block Shedding', 'Pursuit', 'Man Coverage', 'Zone Coverage', 'Hit Power', 'Change of Direction', 'Press', 'Play Rec', 'Toughness', 'Jumping', 'Power Move', 'Finesse Move'],
-            'MLB': ['Tackling', 'Block Shedding', 'Pursuit', 'Man Coverage', 'Zone Coverage', 'Hit Power', 'Play Rec', 'Change of Direction', 'Toughness', 'Jumping', 'Power Move', 'Finesse Move'],
-            'WILL': ['Tackling', 'Block Shedding', 'Pursuit', 'Man Coverage', 'Zone Coverage', 'Hit Power', 'Change of Direction', 'Press', 'Play Rec', 'Toughness', 'Jumping', 'Power Move', 'Finesse Move'],
-            'MIKE': ['Tackling', 'Block Shedding', 'Pursuit', 'Man Coverage', 'Zone Coverage', 'Hit Power', 'Play Rec', 'Change of Direction', 'Toughness', 'Jumping', 'Power Move', 'Finesse Move'],
-            'SAM': ['Tackling', 'Block Shedding', 'Pursuit', 'Man Coverage', 'Zone Coverage', 'Hit Power', 'Change of Direction', 'Press', 'Play Rec', 'Toughness', 'Jumping', 'Power Move', 'Finesse Move'],
-            'CB': ['Man Coverage', 'Zone Coverage', 'Press', 'Play Rec', 'Catching', 'Change of Direction', 'Spec Catch', 'Catch in Traffic', 'Carrying', 'Jumping', 'Hit Power', 'Tackling', 'Pursuit'],
-            'S': ['Zone Coverage', 'Man Coverage', 'Tackling', 'Pursuit', 'Hit Power', 'Play Rec', 'Block Shedding', 'Jumping', 'Toughness', 'Catching', 'Catch in Traffic', 'Carrying', 'Spec Catch', 'Press'],
-            'FS': ['Zone Coverage', 'Man Coverage', 'Tackling', 'Pursuit', 'Hit Power', 'Play Rec', 'Block Shedding', 'Jumping', 'Toughness', 'Catching', 'Catch in Traffic', 'Carrying', 'Spec Catch', 'Press'],
-            'SS': ['Zone Coverage', 'Man Coverage', 'Tackling', 'Pursuit', 'Hit Power', 'Play Rec', 'Block Shedding', 'Jumping', 'Toughness', 'Catching', 'Catch in Traffic', 'Carrying', 'Spec Catch', 'Press'],
-            'K': ['Kick Power', 'Kick Accuracy', 'Carrying', 'Short Acc', 'Med Acc', 'Deep Acc', 'Throw on Run', 'Throw Power'],
-            'P': ['Kick Power', 'Kick Accuracy', 'Carrying', 'Short Acc', 'Med Acc', 'Deep Acc', 'Throw on Run', 'Throw Power'],
-            'K/P': ['Kick Power', 'Kick Accuracy', 'Carrying', 'Short Acc', 'Med Acc', 'Deep Acc', 'Throw on Run', 'Throw Power']
-        }
-
-    def get_pos_archetypes(self, pos):
-        """Helper to get CFB 26 archetypes for the UI Combobox."""
-        if pos in self.archetypes: return self.archetypes[pos]
-        # Positional Groupings
-        if pos in ['OT', 'G', 'C']: return self.archetypes['OL']
-        if pos in ['DE', 'LE', 'RE']: return self.archetypes['EDGE']
-        if pos in ['DT']: return self.archetypes['DT']
-        if pos in ['OLB', 'MLB', 'ROLB', 'LOLB', 'WILL', 'MIKE', 'SAM']: return self.archetypes['LB']
-        if pos in ['CB']: return self.archetypes['CB']
-        if pos in ['FS', 'SS', 'S']: return self.archetypes['S']
-        return ["Balanced"]
-
-    def calculate_age(self, class_input):
-        clean = class_input.upper().replace("(", "").replace(")", "").replace("-", "")
-        base = 21
-        if "FR" in clean: base = 19
-        elif "SO" in clean: base = 20
-        elif "JR" in clean: base = 21
-        elif "SR" in clean: base = 22
-        elif "GRAD" in clean: base = 23
-        return base + 1 if "RS" in clean else base
-
-    def get_round_modifier(self, round_str):
-        mapping = {"1st Round": 1.0, "2nd Round": 0.95, "3rd Round": 0.90, "4th Round": 0.85, "5th Round": 0.80, "6th Round": 0.75, "7th Round": 0.70, "UDFA": 0.65}
-        return mapping.get(round_str, 0.70)
+    # Pro Tax: athletic vs positional attribute scaling
+    # is_athletic=True means speed/acc/agi/str/jumping (retained more)
+    # is_athletic=False means positional skills (taxed more heavily)
+    ATHLETIC_RETENTION  = 0.94   # base for speed/agility/strength type stats
+    SKILL_RETENTION     = 0.82   # base for positional skills (QB accuracy, coverage, etc.)
+    ELITE_SPEED_FLOOR   = 0.97   # if college speed ≥ 95, use this as minimum retention
+    SKILL_ELITE_BOOST   = 0.06   # extra retention for elite (96+) positional skills
 
     def determine_draft_outcome(self, proj_round):
-        roll = random.random()
-        if "1st" in proj_round or "2nd" in proj_round:
-            if roll < 0.15: return "BUST", 0.75
-            elif roll < 0.90: return "Standard", 0.92
-            else: return "GENERATIONAL", 1.05
-        elif "UDFA" in proj_round or "7th" in proj_round:
-            if roll < 0.70: return "Standard", 0.85
-            elif roll < 0.95: return "SLEEPER", 1.10
-            else: return "GEM", 1.20
-        else:
-            if roll < 0.10: return "BUST", 0.70
-            elif roll < 0.80: return "Standard", 0.90
-            else: return "SLEEPER", 1.05
+        probs = self.OUTCOME_PROBS.get(proj_round, self.OUTCOME_PROBS['UDFA'])
+        outcomes = list(probs.keys())
+        weights  = list(probs.values())
+        return random.choices(outcomes, weights=weights)[0]
 
     def generate_dev_trait(self, outcome):
-        if outcome == "GENERATIONAL": return "X-Factor"
-        if outcome == "GEM": return "Superstar"
-        if outcome == "SLEEPER": return random.choice(["Star", "Superstar"])
-        if outcome == "BUST": return "Normal"
-        return random.choices(['Normal', 'Star', 'Superstar'], weights=[70, 25, 5])[0]
+        if outcome == 'GENERATIONAL': return 'X-Factor'
+        if outcome == 'GEM':          return 'Superstar'
+        if outcome == 'SLEEPER':      return random.choice(['Star', 'Superstar'])
+        if outcome == 'BUST':         return 'Normal'
+        # Standard — weighted normal distribution
+        return random.choices(['Normal', 'Star', 'Superstar'], weights=[68, 26, 6])[0]
 
-    def convert_attribute(self, raw_val, outcome_tag, is_athletic=False, age=22, is_elite_player=False):
-        try: val = int(raw_val)
-        except: val = 70
+    def calculate_age(self, class_str):
+        c = class_str.upper()
+        base = 21
+        if 'FR' in c: base = 19
+        elif 'SO' in c: base = 20
+        elif 'JR' in c: base = 21
+        elif 'SR' in c: base = 22
+        elif 'GRAD' in c: base = 23
+        if 'RS' in c: base += 1
+        return base
 
-        # --- ELITE SKILL CHECK ---
-        # If this specific skill is 96+, don't tax it as harshly
-        is_elite_skill = val >= 97
+    def apply_pro_tax(self, val, outcome, is_athletic, age, college_ovr):
+        """Convert a single CFB attribute to its Madden equivalent."""
+        try:
+            v = float(val)
+        except (ValueError, TypeError):
+            v = 70.0
 
-        if is_athletic:
-            penalty = 0.96
-            if is_elite_player: penalty += 0.02
-            if is_elite_skill: penalty += 0.015 # Boost for elite speed/str
-        else:
-            # Pro Tax Logic: 85% of college rating
-            penalty = 0.85
-            if is_elite_player: penalty += 0.05
-            if is_elite_skill: penalty += 0.08 # Massive boost to save elite skills (0.93 factor)
-
-            age_bonus = (age - 20) * 0.015
-            penalty += age_bonus
-
-        if outcome_tag == "BUST": penalty -= 0.12
-        elif outcome_tag == "GENERATIONAL": penalty += 0.08
-        elif outcome_tag == "GEM": penalty += 0.05
-        elif outcome_tag == "SLEEPER": penalty += 0.03
-
-        nfl_val = val * penalty
-        nfl_val += random.randint(-2, 2)
-
-        hard_cap = 99 if outcome_tag == "GENERATIONAL" else 96
-
-        # --- TUNED: HARD FLOOR AT 60 ---
-        return max(60, min(int(nfl_val), hard_cap))
-
-    def calculate_ovr_from_stats(self, speed, awr, skills, dev_trait):
-        avg_skill = sum(skills.values()) / len(skills) if skills else 70
-        base_calc = (speed * 0.28) + (awr * 0.25) + (avg_skill * 0.47)
-        adjusted_ovr = base_calc - 10
-
-        limit = 74
-        if "Star" in dev_trait: limit = 76
-        if "Superstar" in dev_trait: limit = 78
-        if "X-Factor" in dev_trait: limit = 80
-
-        final_ovr = min(int(adjusted_ovr), limit)
-        return max(55, final_ovr)
-
-    def convert_stats(self, raw, existing_dev=None):
-        # Default to UDFA if projected round is missing
-        proj_round = raw.get('proj_round') or raw.get('projected_round', 'UDFA')
-        tag, luck_mod = self.determine_draft_outcome(proj_round)
-        round_modifier = self.get_round_modifier(proj_round)
-
-        # --- ARCHETYPE-BASED GENERATION ---
-        if 'skills' not in raw or not isinstance(raw['skills'], dict): raw['skills'] = {}
-        pos = raw.get('pos') or raw.get('position', 'QB')
-        required_stats = self.pos_config.get(pos, [])
-
-        # Use raw archetype directly (No translation!)
-        archetype = raw.get('archetype', 'Balanced').strip().title()
-
-        # Get specific boost lists
-        # If archetype is not found, defaults to empty lists (no extra boost)
-        boosts = self.archetype_weights.get(archetype, {'primary': [], 'secondary': []})
-
-        # Higher base fill for drafted players
-        base_fill_value = 70 + (10 * round_modifier)
-
-        # GENERATE ALL MISSING STATS (Archetype-Aware Randomness)
-        for stat_name in required_stats:
-            #If missing OR empty/zero
-            if stat_name not in raw['skills'] or not raw['skills'][stat_name]:
-
-                # Apply Dynamic Boosts
-                random_base =random.randint(60, 70) + (10 * round_modifier)
-                # Apply Archetype Boosts (The "Realism" layer)
-                if stat_name in boosts['primary']:
-                    # Primary stats get a huge boost (making them a strength)
-                    random_base = random.randint(12, 18)
-                elif stat_name in boosts['secondary']:
-                    # Secondary stats get moderate boost
-                    random_base = random.randint(6, 10)
-                else:
-                    # Weakness: No boost, maybe slight penalty
-                    random_base = random.randint(0, 3)
-
-                # Final Random Variance
-                random_base += random.randint(-4, 4)
-
-                # Store (Clamp 60-99)
-                raw['skills'][stat_name] = max(60, min(int(random_base), 99))
-
-        # --- ELITE PLAYER CHECK (Based on College OVR) ---
-        college_ovr = int(raw.get('ovr', 70))
+        is_elite_skill  = v >= 96
         is_elite_player = college_ovr >= 96
 
-        try: p_weight = int(raw['weight'])
-        except: p_weight = 220
-        age = self.calculate_age(raw['class'])
+        if is_athletic:
+            retention = self.ATHLETIC_RETENTION
+            # Elite athletes retain more speed — 99 spd in college → ~94-96 in NFL
+            if is_elite_skill:
+                retention = max(retention, self.ELITE_SPEED_FLOOR)
+            if is_elite_player:
+                retention += 0.01
+        else:
+            retention = self.SKILL_RETENTION
+            if is_elite_skill:
+                retention += self.SKILL_ELITE_BOOST
+            if is_elite_player:
+                retention += 0.04
+            # Age bonus: older players are more NFL-ready
+            age_bonus = (age - 20) * 0.012
+            retention += age_bonus
 
-        # Weight adjustment (Fixed: Includes all relevant positions)
-        if pos in ['QB', 'HB', 'FB', 'TE', 'C', 'G', 'OT', 'DT', 'DE', 'LE', 'RE', 'OLB', 'MLB']:
-            p_weight += random.randint(5, 15)
+        # Outcome modifiers
+        mods = {'BUST': -0.10, 'GENERATIONAL': 0.07, 'GEM': 0.05, 'SLEEPER': 0.03}
+        retention += mods.get(outcome, 0.0)
 
-        if existing_dev: final_dev = existing_dev
-        else: final_dev = self.generate_dev_trait(tag)
+        result = v * retention
+        result += random.randint(-2, 2)
+        cap = 99 if outcome == 'GENERATIONAL' else 96
+        return max(60, min(int(result), cap))
 
-        # Convert Stats (Pass is_elite_player)
-        final_spd = self.convert_attribute(raw.get('speed', 70), tag, is_athletic=True, age=age, is_elite_player=is_elite_player)
-        final_acc = self.convert_attribute(raw.get('accel', 70), tag, is_athletic=True, age=age, is_elite_player=is_elite_player)
-        final_agi = self.convert_attribute(raw.get('agi', 70), tag, is_athletic=True, age=age, is_elite_player=is_elite_player)
-        final_str = self.convert_attribute(raw.get('str', 70), tag, is_athletic=True, age=age, is_elite_player=is_elite_player)
-        final_jmp = self.convert_attribute(raw.get('jmp', 70), tag, is_athletic=True, age=age, is_elite_player=is_elite_player)
-        final_stm = self.convert_attribute(raw.get('stam', 80), tag, is_athletic=True, age=age, is_elite_player=is_elite_player)
+    def generate_full_attributes(self, pos, cfb_archetype, cfb_inputs,
+                                 outcome, age, college_ovr):
+        """
+        Take the user-entered CFB key attributes and expand them into
+        a full Madden 26 attribute dictionary for the position.
+        Also generates Change of Direction and Toughness for all positions.
+        """
+        madden_attrs = MADDEN_ATTRIBUTES.get(pos, MADDEN_ATTRIBUTES.get('HB'))
+        result = {}
 
-        raw_awr = int(raw.get('awr', 60))
-        final_awr = self.convert_attribute(raw_awr, tag, is_athletic=False, age=age, is_elite_player=is_elite_player)
-        final_awr = int(final_awr * 0.90)
-        final_awr = max(55, final_awr)
-        final_inj = int(raw.get('inj', 85))
+        # Athletic attrs — convert directly from input if supplied
+        athletic_keys = {'Speed', 'Acceleration', 'Agility', 'Strength', 'Jumping'}
 
-        skill_dict = {}
-        for k, v in raw['skills'].items():
-            # Force "Pro Tax" conversion on every skill in the list
-            new_val = self.convert_attribute(v, tag, is_athletic=False, age=age, is_elite_player=is_elite_player)
-            skill_dict[k] = new_val
+        for attr in madden_attrs:
+            raw = cfb_inputs.get(attr)
 
-        final_ovr = self.calculate_ovr_from_stats(final_spd, final_awr, skill_dict, final_dev)
+            if attr in athletic_keys:
+                if raw is not None:
+                    result[attr] = self.apply_pro_tax(raw, outcome, True, age, college_ovr)
+                else:
+                    # Estimate from nearby athletic attributes
+                    base = cfb_inputs.get('Speed', cfb_inputs.get('Acceleration', 75))
+                    result[attr] = self.apply_pro_tax(base * 0.95, outcome, True, age, college_ovr)
 
-        madden = {
-            'draft_year': raw['draft_year'], 'name': raw['name'], 'pos': raw['pos'], 'school': raw['school'],
-            'class': raw['class'], 'age': age, 'height': raw['height'], 'weight': p_weight,
-            'jersey_num': int(raw.get('jersey', 0)), 'race': raw['race'], 'app_notes': raw.get('app_notes', ''),
-            'equip_notes': raw['equip'], 'logo': raw.get('logo', ''), 'portrait': raw.get('portrait', ''),
-            'projected_round': raw['proj_round'], 'draft_grade_tag': tag, 'dev_trait': final_dev,
-            'speed': final_spd, 'accel': final_acc, 'agi': final_agi, 'str': final_str,
-            'stam': final_stm, 'awr': final_awr, 'inj': final_inj, 'ovr': final_ovr, 'skills': skill_dict,
-            'raw_data': raw, 'archetype': raw.get('archetype', 'Balanced'),
+            elif attr == 'Stamina':
+                result[attr] = random.randint(80, 95)
+
+            elif attr == 'Injury':
+                result[attr] = random.randint(75, 93)
+
+            elif attr == 'Awareness':
+                raw_awr = cfb_inputs.get('Awareness', 60)
+                converted = self.apply_pro_tax(raw_awr, outcome, False, age, college_ovr)
+                # Rookies lose awareness adjusting to NFL system
+                result[attr] = max(55, int(converted * 0.88))
+
+            else:
+                # Positional skill — convert from input or generate
+                if raw is not None:
+                    result[attr] = self.apply_pro_tax(raw, outcome, False, age, college_ovr)
+                else:
+                    # Infer from archetype: primary attrs get higher base
+                    base = self._infer_base(attr, cfb_archetype, cfb_inputs, pos)
+                    result[attr] = self.apply_pro_tax(base, outcome, False, age, college_ovr)
+
+        # --- Generate universal extra attributes ---
+
+        # Change of Direction: derived from Agility (±2 random variance)
+        agi = result.get('Agility')
+        if agi is None:
+            raw_agi = cfb_inputs.get('Agility', cfb_inputs.get('Speed', 75))
+            agi = self.apply_pro_tax(raw_agi, outcome, True, age, college_ovr)
+        result['Change of Direction'] = max(60, min(99, agi + random.randint(-2, 2)))
+
+        # Toughness: independent from positional skill, slightly age-boosted
+        tgh_base = random.randint(72, 92)
+        tgh_base += (age - 20) * 1  # older players slightly tougher
+        outcome_mods = {'BUST': -4, 'GENERATIONAL': 3, 'GEM': 2}
+        tgh_base += outcome_mods.get(outcome, 0)
+        result['Toughness'] = max(60, min(99, tgh_base))
+
+        # Kick Return: for relevant positions, infer from Speed/Agility
+        if 'Kick Return' in result:
+            spd = result.get('Speed', 75)
+            agi_val = result.get('Agility', 75)
+            kr_base = int((spd * 0.6 + agi_val * 0.4))
+            result['Kick Return'] = self.apply_pro_tax(kr_base, outcome, True, age, college_ovr)
+
+        return result
+
+    def build_abbreviated_attrs(self, pos, attrs, ovr):
+        """
+        Convert the full attribute dict + OVR into the abbreviated
+        Madden stat block (SPD, ACC, AGI, COD, …, INJ, LS).
+        Attributes not applicable to this position are set to a default of 50.
+        """
+        abbrev_out = {'OVR': ovr}
+        for abbr, full_name in MADDEN_ATTR_ABBREV.items():
+            if abbr == 'OVR':
+                continue
+            if full_name in attrs:
+                abbrev_out[abbr] = attrs[full_name]
+            elif full_name == 'Long Snapper':
+                # Only real LS players get a meaningful rating; others get 50
+                abbrev_out[abbr] = 50
+            else:
+                # Attribute not generated for this position — use 50 as placeholder
+                abbrev_out[abbr] = 50
+        return abbrev_out
+
+    def _infer_base(self, attr, cfb_archetype, cfb_inputs, pos):
+        """
+        For attributes not directly entered by the user, infer a reasonable
+        base value from the archetype and related inputs.
+        """
+        # Pull the average of all entered positional skills as a baseline
+        positional_vals = [v for k, v in cfb_inputs.items()
+                           if k not in {'Speed','Acceleration','Agility','Strength',
+                                        'Jumping','Awareness','Stamina','Injury'}
+                           and isinstance(v, (int, float))]
+        avg_skill = sum(positional_vals) / len(positional_vals) if positional_vals else 72
+
+        # Archetype-based attribute group boosts
+        # NOTE: Extend this mapping for any new archetypes added
+        primary_boost  =  8
+        secondary_boost = 4
+        penalty        = -6
+
+        archetype_primary = {
+            'Pocket Passer':    ['Throw Power', 'Short Acc', 'Med Acc', 'Deep Acc',
+                                 'Throw Under Pressure', 'Play Action'],
+            'Dual Threat':      ['Throw on Run', 'Break Sack', 'Short Acc',
+                                 'Juke Move', 'Carrying'],
+            'Scrambler':        ['Juke Move', 'Spin Move', 'Break Tackle', 'Carrying',
+                                 'BC Vision'],
+            'Improviser':       ['Throw on Run', 'Break Sack', 'Juke Move', 'Spin Move'],
+            'Elusive Back':     ['Elusiveness', 'Juke Move', 'Spin Move', 'BC Vision'],
+            'Power Back':       ['Trucking', 'Break Tackle', 'Stiff Arm', 'Carrying'],
+            'Receiving Back':   ['Catching', 'Catch in Traffic', 'Short Route',
+                                 'Med Route', 'Pass Block'],
+            'Route Runner':     ['Short Route', 'Med Route', 'Deep Route', 'Release'],
+            'Deep Threat':      ['Deep Route', 'Spec Catch', 'Release'],
+            'Physical':         ['Catch in Traffic', 'Spec Catch', 'Short Route'],
+            'Slot':             ['Short Route', 'Med Route', 'Agility', 'Release'],
+            'Possession':       ['Catch in Traffic', 'Short Route', 'Spec Catch'],
+            'Receiving':        ['Catching', 'Short Route', 'Med Route', 'Release'],
+            'Blocking':         ['Run Block', 'Run Block Power', 'Lead Block',
+                                 'Pass Block', 'Impact Block'],
+            'Hybrid':           ['Catching', 'Run Block', 'Short Route', 'Lead Block'],
+            'Pass Protector':   ['Pass Block', 'Pass Block Power', 'Pass Block Finesse'],
+            'Power':            ['Run Block Power', 'Run Block', 'Impact Block'],
+            'Speed Rusher':     ['Finesse Move', 'Pursuit', 'Block Shedding'],
+            'Power Rusher':     ['Power Move', 'Block Shedding', 'Tackling'],
+            'Run Stopper':      ['Tackling', 'Block Shedding', 'Hit Power', 'Pursuit'],
+            'Pass Rusher':      ['Power Move', 'Finesse Move', 'Block Shedding'],
+            'Run Stuffer':      ['Tackling', 'Block Shedding', 'Hit Power'],
+            'Coverage':         ['Man Coverage', 'Zone Coverage', 'Play Rec', 'Catching'],
+            'Field General':    ['Play Rec', 'Awareness', 'Tackling', 'Zone Coverage'],
+            'Man Cover':        ['Man Coverage', 'Press', 'Catching'],
+            'Zone Cover':       ['Zone Coverage', 'Play Rec', 'Catching'],
+            'Press Coverage':   ['Press', 'Man Coverage', 'Tackling'],
+            'Center Field':     ['Zone Coverage', 'Play Rec', 'Catching', 'Spec Catch'],
+            'Run Support':      ['Tackling', 'Hit Power', 'Block Shedding', 'Pursuit'],
+            'Balanced':         [],
         }
-        return madden
 
+        # Get Madden archetype for lookup
+        madden_arch = CFB_TO_MADDEN_ARCHETYPE.get(cfb_archetype, 'Balanced')
+        primaries   = archetype_primary.get(madden_arch, [])
 
-# --- 2. DATABASE MANAGER ---
-class DraftClassDB:
-    def __init__(self, db_name="madden_draft_v17.db"):
-        self.db_name = db_name
-        self.conn = sqlite3.connect(db_name)
-        self.cursor = self.conn.cursor()
-        self.create_tables()
-        self.check_schema_update()
+        if attr in primaries:
+            return min(99, avg_skill + primary_boost)
+        elif attr in ['Tackling', 'Pursuit', 'Play Rec', 'Awareness']:
+            return min(99, avg_skill + secondary_boost)
+        else:
+            return max(60, avg_skill + penalty)
 
-    def create_tables(self):
-        self.cursor.execute("""
-            CREATE TABLE IF NOT EXISTS rookies (
-                id INTEGER PRIMARY KEY AUTOINCREMENT, draft_year INTEGER, name TEXT, position TEXT, school TEXT, class_year TEXT, 
-                age INTEGER, height TEXT, weight INTEGER, jersey_num INTEGER, race TEXT, appearance_notes TEXT, equipment_notes TEXT,
-                projected_round TEXT, draft_grade_tag TEXT, dev_trait TEXT, ovr_rating INTEGER, speed INTEGER, acceleration INTEGER,
-                agility INTEGER, strength INTEGER, stamina INTEGER, awareness INTEGER, injury INTEGER, skills_json TEXT,
-                is_created INTEGER DEFAULT 0, logo_path TEXT, portrait_path TEXT, raw_inputs TEXT, archetype TEXT
+    def calculate_ovr(self, pos, attrs, dev_trait):
+        """
+        Calculate Madden 26 OVR using archetype-based weighting formulas.
+
+        Rules mirroring the real Madden 26 engine:
+          - OVR is calculated for EVERY archetype available to the position.
+          - The player's displayed OVR = the highest raw score across all archetypes.
+          - AWR acts as a heavy gatekeeper multiplier (low AWR tanks OVR).
+          - INJ, TGH, and STA are completely excluded from OVR math.
+          - Internal raw score is wider than 1-99; visible result is clamped to 12-99.
+          - Dev trait applies a post-calc rookie ceiling cap.
+        """
+
+        # Attributes excluded from all OVR calculations (gameplay/franchise only)
+        OVR_EXCLUDED = {'Injury', 'Toughness', 'Stamina'}
+
+        def _get(attr):
+            """Return attribute value, excluding OVR-ineligible stats."""
+            if attr in OVR_EXCLUDED:
+                return None
+            return attrs.get(attr, 50)
+
+        awr = _get('Awareness') or 50
+
+        # ----------------------------------------------------------------
+        # ARCHETYPE FORMULA DEFINITIONS
+        # Each entry is a dict of { attr_name: weight }.
+        # Weights represent the relative multiplier (they are normalised).
+        # AWR is injected into every formula as a mandatory heavy weight.
+        # ----------------------------------------------------------------
+
+        # Alias normalisation
+        norm = pos
+        for alias, base in [
+            ('LE', 'DE'), ('RE', 'DE'),
+            ('OT', 'OT'), ('G', 'G'), ('C', 'C'),
+            ('FB', 'FB'),
+            ('LOLB', 'OLB'), ('ROLB', 'OLB'),
+            ('WILL', 'OLB'), ('SAM', 'OLB'),
+            ('MIKE', 'MLB'),
+        ]:
+            if pos == alias:
+                norm = base
+                break
+
+        # Per-position archetype formulas
+        # Format: { 'Archetype Label': { 'Attribute': weight, ... } }
+        ARCHETYPE_FORMULAS = {
+
+            'QB': {
+                'Pocket Passer': {
+                    'Awareness': 18, 'Throw Power': 15, 'Short Acc': 14,
+                    'Med Acc': 13, 'Deep Acc': 10, 'Throw Under Pressure': 10,
+                    'Play Action': 8, 'Break Sack': 6, 'Throw on Run': 4,
+                    'Speed': 2,
+                },
+                'Dual Threat': {
+                    'Awareness': 14, 'Speed': 13, 'Throw on Run': 12,
+                    'Short Acc': 11, 'Med Acc': 10, 'Acceleration': 8,
+                    'Break Sack': 8, 'Agility': 7, 'Throw Power': 9,
+                    'Deep Acc': 8,
+                },
+                'Scrambler': {
+                    'Awareness': 12, 'Speed': 16, 'Acceleration': 13,
+                    'Agility': 12, 'Throw on Run': 11, 'Break Sack': 10,
+                    'Juke Move': 8, 'Short Acc': 8, 'Med Acc': 6,
+                    'Carrying': 4,
+                },
+                'Improviser': {
+                    'Awareness': 13, 'Throw on Run': 14, 'Speed': 11,
+                    'Break Sack': 12, 'Short Acc': 10, 'Med Acc': 9,
+                    'Agility': 9, 'Juke Move': 8, 'Throw Power': 8,
+                    'Spin Move': 6,
+                },
+            },
+
+            'HB': {
+                'Elusive Back': {
+                    'Awareness': 12, 'Speed': 16, 'Agility': 14,
+                    'Acceleration': 11, 'Elusiveness': 13, 'Juke Move': 10,
+                    'Spin Move': 8, 'BC Vision': 8, 'Carrying': 5,
+                    'Break Tackle': 3,
+                },
+                'Power Back': {
+                    'Awareness': 12, 'Strength': 15, 'Trucking': 15,
+                    'Break Tackle': 13, 'Stiff Arm': 12, 'Carrying': 10,
+                    'Speed': 8, 'BC Vision': 8, 'Acceleration': 7,
+                },
+                'Receiving Back': {
+                    'Awareness': 14, 'Speed': 12, 'Catching': 14,
+                    'Catch in Traffic': 12, 'Short Route': 12,
+                    'Med Route': 10, 'Agility': 9, 'Pass Block': 8,
+                    'Acceleration': 9,
+                },
+                'Balanced': {
+                    'Awareness': 13, 'Speed': 13, 'Carrying': 11,
+                    'Elusiveness': 10, 'BC Vision': 10, 'Trucking': 9,
+                    'Break Tackle': 9, 'Acceleration': 9, 'Agility': 8,
+                    'Stiff Arm': 8,
+                },
+            },
+
+            'FB': {
+                'Blocking FB': {
+                    'Awareness': 14, 'Strength': 16, 'Lead Block': 18,
+                    'Impact Block': 14, 'Run Block': 14, 'Pass Block': 10,
+                    'Trucking': 7, 'Carrying': 7,
+                },
+                'Receiving FB': {
+                    'Awareness': 14, 'Catching': 16, 'Catch in Traffic': 14,
+                    'Short Route': 12, 'Lead Block': 10, 'Speed': 10,
+                    'Pass Block': 9, 'Strength': 8, 'Run Block': 7,
+                },
+            },
+
+            'WR': {
+                'Route Runner': {
+                    'Awareness': 14, 'Short Route': 16, 'Med Route': 14,
+                    'Deep Route': 12, 'Release': 12, 'Catching': 12,
+                    'Catch in Traffic': 8, 'Speed': 7, 'Agility': 5,
+                },
+                'Deep Threat': {
+                    'Awareness': 12, 'Speed': 18, 'Acceleration': 14,
+                    'Deep Route': 14, 'Spec Catch': 12, 'Release': 10,
+                    'Catching': 10, 'Jumping': 6, 'Agility': 4,
+                },
+                'Physical': {
+                    'Awareness': 12, 'Catching': 14, 'Catch in Traffic': 16,
+                    'Spec Catch': 14, 'Strength': 12, 'Jumping': 10,
+                    'Short Route': 9, 'Speed': 8, 'Med Route': 5,
+                },
+                'Slot': {
+                    'Awareness': 14, 'Agility': 14, 'Short Route': 14,
+                    'Med Route': 13, 'Release': 12, 'Catching': 10,
+                    'Catch in Traffic': 9, 'Speed': 8, 'Acceleration': 6,
+                },
+                'Possession': {
+                    'Awareness': 15, 'Catching': 16, 'Catch in Traffic': 15,
+                    'Short Route': 13, 'Med Route': 11, 'Release': 10,
+                    'Spec Catch': 9, 'Speed': 6, 'Agility': 5,
+                },
+            },
+
+            'TE': {
+                'Receiving': {
+                    'Awareness': 13, 'Catching': 16, 'Short Route': 14,
+                    'Med Route': 12, 'Catch in Traffic': 12, 'Release': 10,
+                    'Speed': 9, 'Spec Catch': 8, 'Deep Route': 6,
+                },
+                'Blocking': {
+                    'Awareness': 13, 'Strength': 16, 'Run Block': 15,
+                    'Lead Block': 14, 'Impact Block': 13, 'Pass Block': 12,
+                    'Run Block Power': 9, 'Run Block Finesse': 8,
+                },
+                'Hybrid': {
+                    'Awareness': 13, 'Catching': 13, 'Run Block': 12,
+                    'Short Route': 12, 'Lead Block': 11, 'Strength': 10,
+                    'Pass Block': 9, 'Med Route': 9, 'Speed': 8,
+                    'Catch in Traffic': 8, 'Impact Block': 5,
+                },
+            },
+
+            'OT': {
+                'Pass Protector': {
+                    'Awareness': 15, 'Strength': 14, 'Pass Block': 18,
+                    'Pass Block Power': 16, 'Pass Block Finesse': 14,
+                    'Agility': 8, 'Run Block': 8, 'Impact Block': 7,
+                },
+                'Power': {
+                    'Awareness': 14, 'Strength': 18, 'Run Block': 17,
+                    'Run Block Power': 16, 'Impact Block': 13,
+                    'Pass Block': 9, 'Run Block Finesse': 8, 'Agility': 5,
+                },
+                'Balanced': {
+                    'Awareness': 15, 'Strength': 15, 'Pass Block': 13,
+                    'Run Block': 13, 'Pass Block Power': 12,
+                    'Run Block Power': 11, 'Impact Block': 10,
+                    'Agility': 7, 'Pass Block Finesse': 4,
+                },
+            },
+
+            'G': {
+                'Pass Protector': {
+                    'Awareness': 15, 'Strength': 14, 'Pass Block': 18,
+                    'Pass Block Power': 16, 'Pass Block Finesse': 14,
+                    'Agility': 8, 'Run Block': 8, 'Impact Block': 7,
+                },
+                'Power': {
+                    'Awareness': 14, 'Strength': 18, 'Run Block': 17,
+                    'Run Block Power': 16, 'Impact Block': 13,
+                    'Pass Block': 9, 'Run Block Finesse': 8, 'Agility': 5,
+                },
+                'Balanced': {
+                    'Awareness': 15, 'Strength': 15, 'Pass Block': 13,
+                    'Run Block': 13, 'Pass Block Power': 12,
+                    'Run Block Power': 11, 'Impact Block': 10,
+                    'Agility': 7, 'Pass Block Finesse': 4,
+                },
+            },
+
+            'C': {
+                'Pass Protector': {
+                    'Awareness': 16, 'Strength': 13, 'Pass Block': 17,
+                    'Pass Block Power': 15, 'Pass Block Finesse': 14,
+                    'Agility': 9, 'Run Block': 8, 'Impact Block': 8,
+                },
+                'Power': {
+                    'Awareness': 15, 'Strength': 17, 'Run Block': 16,
+                    'Run Block Power': 15, 'Impact Block': 13,
+                    'Pass Block': 10, 'Run Block Finesse': 8, 'Agility': 6,
+                },
+                'Balanced': {
+                    'Awareness': 16, 'Strength': 14, 'Pass Block': 13,
+                    'Run Block': 13, 'Pass Block Power': 11,
+                    'Run Block Power': 11, 'Impact Block': 10,
+                    'Agility': 7, 'Pass Block Finesse': 5,
+                },
+            },
+
+            'DE': {
+                'Speed Rusher': {
+                    'Awareness': 12, 'Speed': 16, 'Acceleration': 14,
+                    'Finesse Move': 16, 'Block Shedding': 14,
+                    'Pursuit': 10, 'Agility': 9, 'Tackling': 5,
+                    'Hit Power': 4,
+                },
+                'Power Rusher': {
+                    'Awareness': 12, 'Strength': 16, 'Power Move': 18,
+                    'Block Shedding': 16, 'Tackling': 12, 'Hit Power': 10,
+                    'Pursuit': 9, 'Speed': 7,
+                },
+                'Run Stopper': {
+                    'Awareness': 13, 'Strength': 15, 'Tackling': 17,
+                    'Block Shedding': 15, 'Hit Power': 14, 'Pursuit': 12,
+                    'Power Move': 9, 'Speed': 5,
+                },
+                'Hybrid': {
+                    'Awareness': 12, 'Speed': 13, 'Power Move': 13,
+                    'Finesse Move': 13, 'Block Shedding': 13,
+                    'Tackling': 11, 'Pursuit': 10, 'Strength': 9,
+                    'Hit Power': 6,
+                },
+            },
+
+            'DT': {
+                'Run Stuffer': {
+                    'Awareness': 13, 'Strength': 18, 'Block Shedding': 17,
+                    'Tackling': 15, 'Hit Power': 13, 'Power Move': 12,
+                    'Pursuit': 8, 'Finesse Move': 4,
+                },
+                'Pass Rusher': {
+                    'Awareness': 12, 'Strength': 15, 'Power Move': 16,
+                    'Finesse Move': 15, 'Block Shedding': 14,
+                    'Pursuit': 10, 'Tackling': 9, 'Speed': 9,
+                },
+                '1-Tech': {
+                    'Awareness': 14, 'Strength': 19, 'Block Shedding': 17,
+                    'Tackling': 15, 'Hit Power': 13, 'Power Move': 10,
+                    'Pursuit': 8, 'Speed': 4,
+                },
+                '3-Tech': {
+                    'Awareness': 13, 'Strength': 16, 'Power Move': 15,
+                    'Finesse Move': 14, 'Block Shedding': 14,
+                    'Speed': 10, 'Tackling': 9, 'Pursuit': 9,
+                },
+            },
+
+            'OLB': {
+                'Pass Rusher': {
+                    'Awareness': 12, 'Speed': 14, 'Finesse Move': 14,
+                    'Power Move': 13, 'Block Shedding': 13,
+                    'Pursuit': 10, 'Acceleration': 9, 'Tackling': 8,
+                    'Hit Power': 7,
+                },
+                'Run Stopper': {
+                    'Awareness': 13, 'Strength': 15, 'Tackling': 17,
+                    'Hit Power': 14, 'Block Shedding': 14,
+                    'Pursuit': 12, 'Power Move': 9, 'Speed': 6,
+                },
+                'Coverage': {
+                    'Awareness': 15, 'Speed': 13, 'Man Coverage': 15,
+                    'Zone Coverage': 14, 'Play Rec': 13,
+                    'Catching': 9, 'Agility': 8, 'Tackling': 7,
+                    'Press': 6,
+                },
+            },
+
+            'MLB': {
+                'Field General': {
+                    'Awareness': 20, 'Play Rec': 16, 'Zone Coverage': 13,
+                    'Tackling': 13, 'Pursuit': 11, 'Man Coverage': 9,
+                    'Hit Power': 8, 'Block Shedding': 6, 'Speed': 4,
+                },
+                'Run Stopper': {
+                    'Awareness': 14, 'Tackling': 18, 'Strength': 14,
+                    'Hit Power': 14, 'Block Shedding': 13,
+                    'Pursuit': 12, 'Play Rec': 9, 'Speed': 6,
+                },
+                'Coverage': {
+                    'Awareness': 16, 'Man Coverage': 15, 'Zone Coverage': 15,
+                    'Play Rec': 14, 'Speed': 12, 'Catching': 9,
+                    'Agility': 8, 'Tackling': 7, 'Press': 4,
+                },
+            },
+
+            'CB': {
+                'Man Cover': {
+                    'Awareness': 14, 'Speed': 16, 'Man Coverage': 18,
+                    'Press': 13, 'Catching': 10, 'Agility': 10,
+                    'Play Rec': 9, 'Acceleration': 7, 'Zone Coverage': 3,
+                },
+                'Zone Cover': {
+                    'Awareness': 15, 'Speed': 13, 'Zone Coverage': 18,
+                    'Play Rec': 15, 'Catching': 10, 'Man Coverage': 10,
+                    'Agility': 9, 'Press': 5, 'Acceleration': 5,
+                },
+                'Press Coverage': {
+                    'Awareness': 13, 'Press': 18, 'Man Coverage': 16,
+                    'Speed': 14, 'Strength': 10, 'Tackling': 10,
+                    'Zone Coverage': 8, 'Play Rec': 7, 'Catching': 4,
+                },
+                'Slot': {
+                    'Awareness': 15, 'Agility': 15, 'Speed': 13,
+                    'Man Coverage': 13, 'Zone Coverage': 12,
+                    'Play Rec': 11, 'Catching': 9, 'Press': 7,
+                    'Acceleration': 5,
+                },
+            },
+
+            'FS': {
+                'Center Field': {
+                    'Awareness': 16, 'Zone Coverage': 18, 'Play Rec': 16,
+                    'Speed': 14, 'Catching': 11, 'Spec Catch': 9,
+                    'Man Coverage': 8, 'Agility': 5, 'Tackling': 3,
+                },
+                'Coverage': {
+                    'Awareness': 16, 'Zone Coverage': 16, 'Man Coverage': 14,
+                    'Play Rec': 14, 'Speed': 12, 'Catching': 10,
+                    'Agility': 8, 'Tackling': 6, 'Press': 4,
+                },
+                'Hybrid': {
+                    'Awareness': 14, 'Speed': 13, 'Zone Coverage': 13,
+                    'Tackling': 12, 'Hit Power': 12, 'Play Rec': 11,
+                    'Man Coverage': 10, 'Catching': 8, 'Pursuit': 7,
+                },
+            },
+
+            'SS': {
+                'Run Support': {
+                    'Awareness': 13, 'Tackling': 18, 'Hit Power': 16,
+                    'Strength': 13, 'Pursuit': 12, 'Block Shedding': 10,
+                    'Zone Coverage': 8, 'Speed': 7, 'Play Rec': 3,
+                },
+                'Coverage': {
+                    'Awareness': 15, 'Zone Coverage': 15, 'Man Coverage': 14,
+                    'Play Rec': 13, 'Speed': 13, 'Catching': 10,
+                    'Tackling': 8, 'Hit Power': 7, 'Press': 5,
+                },
+                'Hybrid': {
+                    'Awareness': 14, 'Tackling': 14, 'Hit Power': 13,
+                    'Zone Coverage': 12, 'Speed': 12, 'Man Coverage': 10,
+                    'Play Rec': 10, 'Pursuit': 8, 'Block Shedding': 7,
+                },
+            },
+
+            'K': {
+                'Power': {
+                    'Awareness': 12, 'Kick Power': 55, 'Kick Accuracy': 33,
+                },
+                'Accuracy': {
+                    'Awareness': 14, 'Kick Accuracy': 52, 'Kick Power': 34,
+                },
+            },
+
+            'P': {
+                'Power': {
+                    'Awareness': 12, 'Kick Power': 55, 'Kick Accuracy': 33,
+                },
+                'Accuracy': {
+                    'Awareness': 14, 'Kick Accuracy': 52, 'Kick Power': 34,
+                },
+            },
+        }
+
+        # Resolve position to formula group
+        formula_pos = norm
+        # FB uses its own group; OL positions each have their own
+        formulas = ARCHETYPE_FORMULAS.get(formula_pos)
+        if not formulas:
+            # Fallback: simple weighted average excluding OVR-excluded attrs
+            eligible = {k: v for k, v in attrs.items() if k not in OVR_EXCLUDED}
+            raw = (sum(eligible.values()) / len(eligible)) if eligible else 60
+            raw -= 8
+            caps = {'Normal': 73, 'Star': 76, 'Superstar': 79, 'X-Factor': 83}
+            return max(12, min(int(raw), caps.get(dev_trait, 73)))
+
+        def _score_archetype(weights: dict) -> float:
+            """
+            Calculate raw OVR score for one archetype formula.
+
+            AWR gating: OVR is pulled toward 12 when AWR is low.
+            The AWR contribution is already baked into the weight dict,
+            but we additionally apply an AWR multiplier to simulate the
+            'drop to 12 if AWR = 1' behaviour described by the engine.
+            """
+            total_w = sum(weights.values())
+            raw_score = sum(
+                attrs.get(attr, 50) * (w / total_w)
+                for attr, w in weights.items()
+                if attr not in OVR_EXCLUDED
             )
-        """)
-        self.conn.commit()
 
-    def check_schema_update(self):
-        # Check for archetype column
+            # AWR gating multiplier: 1.0 at AWR=99, ~0.15 at AWR=1
+            # This models the 'drop to floor' behaviour for low AWR
+            awr_val = attrs.get('Awareness', 50)
+            awr_multiplier = 0.15 + 0.85 * (awr_val / 99.0)
+            gated = raw_score * awr_multiplier
+
+            return gated
+
+        # Score every archetype and take the highest (mirrors Madden's logic)
+        best_raw = max(_score_archetype(w) for w in formulas.values())
+
+        # Rookie adjustment: rookies haven't translated college skills yet
+        best_raw -= 8
+
+        # Dev trait caps the initial rookie OVR ceiling
+        caps = {'Normal': 73, 'Star': 76, 'Superstar': 79, 'X-Factor': 83}
+        cap = caps.get(dev_trait, 73)
+
+        # Visible clamp: 12 floor (engine minimum), cap ceiling
+        return max(12, min(int(best_raw), cap))
+
+    def get_school_boost(self, school, proj_round):
+        """
+        Returns a draft position modifier based on school prestige.
+        Positive = pick number moved earlier (lower number).
+        Also includes a random wild-card so G5 players can slip through as gems.
+        """
+        base_boost = SCHOOL_DRAFT_BOOST.get(school, 0.0)
+
+        # Wild-card: any player has a small chance to defy school bias
+        # (hidden gem from small school or bust from big school)
+        if random.random() < 0.08:  # 8% wild-card chance
+            base_boost = random.uniform(-1.0, 2.0)
+
+        # Round context: school matters most in rounds 1-3
+        round_scale = {
+            '1st Round': 1.0, '2nd Round': 0.9, '3rd Round': 0.7,
+            '4th Round': 0.5, '5th Round': 0.3, '6th Round': 0.2,
+            '7th Round': 0.1, 'UDFA': 0.0,
+        }
+        scale = round_scale.get(proj_round, 0.3)
+        return base_boost * scale
+
+    def assign_pick_number(self, proj_round, outcome, school, pos, ovr, used_picks, manual_pick=0):
+        """
+        Assign a pick number within the round based on:
+          - OVR rating (higher OVR → earlier picks)
+          - Position value (premium positions draft earlier)
+          - Outcome tag (GENERATIONAL → top of round, BUST → bottom)
+          - School prestige
+          - Randomness within tier
+
+        Returns a pick number that makes realistic NFL sense.
+        """
+        if manual_pick > 0:
+            return manual_pick
+        r_start, r_end = self.ROUND_RANGES.get(proj_round, (225, 257))
+        available = [p for p in range(r_start, r_end + 1) if p not in used_picks]
+
+        if not available:
+            # Overflow to next round
+            for rnd in ['2nd Round', '3rd Round', '4th Round', '5th Round',
+                        '6th Round', '7th Round', 'UDFA']:
+                s, e = self.ROUND_RANGES.get(rnd, (225, 257))
+                overflow = [p for p in range(s, e + 1) if p not in used_picks]
+                if overflow:
+                    return random.choice(overflow)
+            return max(used_picks, default=224) + 1
+
+        # ---- POSITION VALUE TIER ----
+        # Premium positions (higher demand) draft earlier in round
+        POSITION_VALUE = {
+            # Tier 1: QB, Edge, CB (highest priority)
+            'QB': 0.95, 'DE': 0.90, 'LE': 0.90, 'RE': 0.90, 'CB': 0.88,
+            # Tier 2: WR, LB, Safety
+            'WR': 0.80, 'OLB': 0.78, 'LOLB': 0.78, 'ROLB': 0.78,
+            'MLB': 0.77, 'WILL': 0.77, 'MIKE': 0.77, 'SAM': 0.77,
+            'FS': 0.75, 'SS': 0.75,
+            # Tier 3: OL, RB, TE
+            'OT': 0.70, 'G': 0.68, 'C': 0.66,
+            'HB': 0.65, 'FB': 0.60, 'TE': 0.72,
+            # Tier 4: DL, Special
+            'DT': 0.62, 'K': 0.50, 'P': 0.45,
+        }
+        pos_value = POSITION_VALUE.get(pos, 0.65)
+
+        # ---- OVR-BASED TIER PLACEMENT ----
+        # Within a round, OVR determines rough percentile
+        # High OVR (~85+) → top 25%, Med OVR (70-84) → middle 50%, Low OVR (<70) → bottom 25%
+        n = len(available)
+
+        if ovr >= 85:
+            # Top-tier prospect: top 25% of available picks
+            percentile = 0.25
+        elif ovr >= 78:
+            # Above-average prospect: upper-middle 25-50%
+            percentile = 0.50
+        elif ovr >= 70:
+            # Average prospect: middle 50-75%
+            percentile = 0.75
+        else:
+            # Below-average prospect: bottom 75%+
+            percentile = 0.95
+
+        # ---- OUTCOME TAG MODIFIER ----
+        # Adjust percentile based on outcome tag
+        outcome_shift = {
+            'GENERATIONAL': -0.15,  # Move toward top
+            'GEM': -0.10,
+            'SLEEPER': 0.05,  # Slight downward bias (found later)
+            'BUST': 0.15,  # Move toward bottom
+            'Standard': 0.0,
+        }
+        percentile += outcome_shift.get(outcome, 0.0)
+        percentile = max(0.0, min(1.0, percentile))
+
+        # ---- SCHOOL PRESTIGE BOOST ----
+        # Elite schools can push prospects slightly earlier in round
+        school_boost = self.get_school_boost(school, proj_round)
+        school_shift = school_boost * 0.12  # Each boost point = ~12% shift up
+        percentile -= school_shift
+        percentile = max(0.0, min(1.0, percentile))
+
+        # ---- POSITION VALUE INFLUENCE ----
+        # Premium positions draft earlier: shift percentile downward (lower pick #)
+        pos_shift = (1.0 - pos_value) * 0.10  # Higher value = more downward shift
+        percentile -= pos_shift
+        percentile = max(0.0, min(1.0, percentile))
+
+        # ---- SELECT PICK WITHIN TIER ----
+        # Calculate which pick number in the round corresponds to this percentile
+        target_index = int(n * percentile)
+        target_index = max(0, min(n - 1, target_index))
+
+        # Add random jitter (±2 picks) to avoid perfect ordering
+        jitter = random.randint(-2, 2)
+        final_index = max(0, min(n - 1, target_index + jitter))
+
+        return available[final_index]
+
+    def translate_throwing_style(self, college_motion):
+        """
+        Translate a CFB 26 QB motion label to a Madden 26 throwing style.
+        Returns a specific numbered style string.
+        """
+        madden_category = CFB_TO_MADDEN_MOTION_MAP.get(
+            college_motion, 'Three Quarters'
+        )
+        options = MADDEN_THROWING_STYLES.get(madden_category, ['Three Quarters 1'])
+        return random.choice(options)
+
+    def convert_player(self, raw, used_picks=None):
+        """
+        Master conversion pipeline.
+        raw dict keys:
+            draft_year, name, pos, school, class, college_ovr,
+            height, weight, jersey, college_jersey, race, handedness (QB only),
+            college_motion (QB only), cfb_archetype,
+            proj_round, cfb_attrs (dict of entered CFB values)
+        Returns a fully populated madden dict.
+        """
+        if used_picks is None:
+            used_picks = set()
+
+        pos = raw['pos']
+        proj_round = raw.get('proj_round', 'UDFA')
+        college_ovr = int(raw.get('college_ovr', 70))
+        school = raw.get('school', '')
+        cfb_arch = raw.get('cfb_archetype', 'Balanced')
+        madden_arch = CFB_TO_MADDEN_ARCHETYPE.get(cfb_arch, 'Balanced')
+
+        age = self.calculate_age(raw.get('class', 'JR'))
+        outcome = self.determine_draft_outcome(proj_round)
+        
+        dev_choice = raw.get('dev_trait_choice', 'Auto')
+        if dev_choice == 'Auto':
+            dev = raw.get('existing_dev') or self.generate_dev_trait(outcome)
+        else:
+            dev = dev_choice
+
+        # Weight adjustment
         try:
-            self.cursor.execute("SELECT archetype FROM rookies LIMIT 1")
-        except sqlite3.OperationalError:
-            print("Adding archetype column to DB...")
-            self.cursor.execute("ALTER TABLE rookies ADD COLUMN archetype TEXT DEFAULT 'Balanced'")
-            self.conn.commit()
+            weight = int(raw.get('weight', 220))
+        except (ValueError, TypeError):
+            weight = 220
+        
+        # Validation for common error cases
+        if not raw.get('name'):
+            raise ValueError("Player name cannot be empty")
+        if not raw.get('pos'):
+            raise ValueError("Player position cannot be empty")
+        
+        if pos not in ('K', 'P', 'QB', 'WR', 'CB', 'FS'):
+            weight += random.randint(3, 12)
 
-    def save_player(self, data):
-        skills_str = json.dumps(data['skills']);
-        raw_str = json.dumps(data.get('raw_data', {}))
-        p_path = data.get('portrait', '')
-        self.cursor.execute("""
-            INSERT INTO rookies (draft_year, name, position, school, class_year, age, height, weight, jersey_num, race, 
-                               appearance_notes, equipment_notes, projected_round, draft_grade_tag, dev_trait, ovr_rating, 
-                               speed, acceleration, agility, strength, stamina, awareness, injury, skills_json, is_created, 
-                               logo_path, portrait_path, raw_inputs, archetype)
-            VALUES (:draft_year, :name, :pos, :school, :class, :age, :height, :weight, :jersey_num, :race, 
-                    :app_notes, :equip_notes, :projected_round, :draft_grade_tag, :dev_trait, :ovr, 
-                    :speed, :accel, :agi, :str, :stam, :awr, :inj, :skills_json, 0, :logo, :portrait, :raw, :archetype)
-        """, {**data, 'skills_json': skills_str, 'raw': raw_str, 'archetype': data.get('archetype', 'Balanced')})
+        # Generate full Madden attributes
+        cfb_attrs = raw.get('cfb_attrs', {})
+        madden_attrs = self.generate_full_attributes(
+            pos, cfb_arch, cfb_attrs, outcome, age, college_ovr
+        )
+
+        ovr = self.calculate_ovr(pos, madden_attrs, dev)
+        manual_pick = raw.get('pick_number', 0)
+        pick = self.assign_pick_number(proj_round, outcome, school, pos, ovr, used_picks, manual_pick)
+
+        # Build abbreviated attribute block (SPD, ACC, AGI, COD, ...)
+        abbrev_attrs = self.build_abbreviated_attrs(pos, madden_attrs, ovr)
+
+        # QB-specific
+        throwing_style = None
+        handedness = raw.get('handedness', 'Right')
+        if pos == 'QB':
+            col_motion = raw.get('college_motion', 'Default')
+            throwing_style = self.translate_throwing_style(col_motion)
+
+        # Equipment
+        equip = generate_equipment(pos, raw.get('race', 'Dark African American'))
+
+        return {
+            'draft_year': raw['draft_year'],
+            'name': raw['name'],
+            'pos': pos,
+            'madden_archetype': madden_arch,
+            'cfb_archetype': cfb_arch,
+            'school': school,
+            'class': raw.get('class', 'JR'),
+            'age': age,
+            'height': raw.get('height', "6'0"),
+            'weight': weight,
+            'jersey':         int(raw.get('jersey') or 0),
+            'college_jersey': int(raw.get('college_jersey') or raw.get('jersey') or 0),
+            'race': raw.get('race', 'Dark African American'),
+            'handedness': handedness,
+            'throwing_style': throwing_style,
+            'proj_round': proj_round,
+            'outcome_tag': outcome,
+            'dev_trait': dev,
+            'ovr': ovr,
+            'attrs': madden_attrs,
+            'abbrev_attrs': abbrev_attrs,
+            'equipment': equip,
+            'college_ovr': college_ovr,
+            'pick_number': pick,
+            'logo_path': raw.get('logo_path', ''),
+            'portrait_path': raw.get('portrait_path', ''),
+            'raw_cfb': raw,
+        }
+
+
+# =============================================================================
+# SECTION 4: DATABASE MANAGER
+# =============================================================================
+
+class DraftDB:
+    """SQLite database manager for the draft class."""
+
+    def __init__(self, path=DB_NAME):
+        self.path = path
+        self.conn = sqlite3.connect(path)
+        self.conn.row_factory = sqlite3.Row
+        self._create_tables()
+
+    def _create_tables(self):
+        self.conn.executescript("""
+                                CREATE TABLE IF NOT EXISTS players
+                                (
+                                    id
+                                    INTEGER
+                                    PRIMARY
+                                    KEY
+                                    AUTOINCREMENT,
+                                    draft_year
+                                    INTEGER
+                                    NOT
+                                    NULL,
+                                    name
+                                    TEXT
+                                    NOT
+                                    NULL,
+                                    pos
+                                    TEXT
+                                    NOT
+                                    NULL,
+                                    cfb_archetype
+                                    TEXT,
+                                    madden_archetype
+                                    TEXT,
+                                    school
+                                    TEXT,
+                                    class_year
+                                    TEXT,
+                                    age
+                                    INTEGER,
+                                    height
+                                    TEXT,
+                                    weight
+                                    INTEGER,
+                                    jersey
+                                    INTEGER,
+                                    college_jersey
+                                    INTEGER
+                                    DEFAULT
+                                    0,
+                                    race
+                                    TEXT,
+                                    handedness
+                                    TEXT
+                                    DEFAULT
+                                    'Right',
+                                    throwing_style
+                                    TEXT,
+                                    proj_round
+                                    TEXT,
+                                    pick_number
+                                    INTEGER
+                                    DEFAULT
+                                    0,
+                                    outcome_tag
+                                    TEXT,
+                                    dev_trait
+                                    TEXT,
+                                    ovr
+                                    INTEGER,
+                                    college_ovr
+                                    INTEGER,
+                                    attrs_json
+                                    TEXT,
+                                    abbrev_attrs_json
+                                    TEXT,
+                                    equipment_json
+                                    TEXT,
+                                    logo_path
+                                    TEXT,
+                                    portrait_path
+                                    TEXT,
+                                    raw_cfb_json
+                                    TEXT,
+                                    is_created
+                                    INTEGER
+                                    DEFAULT
+                                    0
+                                );
+                                -- Add new columns to existing DBs (safe to run multiple times)
+                                """)
+        # Migrate existing databases by adding missing columns
+        for col, definition in [
+            ('college_jersey', 'INTEGER DEFAULT 0'),
+            ('abbrev_attrs_json', 'TEXT'),
+        ]:
+            try:
+                self.conn.execute(f"ALTER TABLE players ADD COLUMN {col} {definition}")
+            except Exception:
+                pass  # Column already exists
         self.conn.commit()
 
-    def update_player(self, player_id, data):
-        skills_str = json.dumps(data['skills']);
-        raw_str = json.dumps(data.get('raw_data', {}))
-        p_path = data.get('portrait', '')
-        # Ensure archetype is present in data, default to 'Balanced' if not
-        arch = data.get('archetype', 'Balanced')
-        self.cursor.execute("""
-            UPDATE rookies SET name = :name, school = :school, height = :height, weight = :weight,
-                jersey_num = :jersey_num, race = :race, appearance_notes = :app_notes, equipment_notes = :equip_notes,
-                ovr_rating = :ovr, speed = :speed, acceleration = :accel, agility = :agi, 
-                strength = :str, stamina = :stam, awareness = :awr, injury = :inj, 
-                skills_json = :skills_json, logo_path = :logo, portrait_path = :portrait, dev_trait = :dev_trait,
-                archetype = :archetype, raw_inputs = :raw
-            WHERE id = :id
-        """, {**data, 'skills_json': skills_str, 'raw': raw_str, 'id': player_id, 'archetype': arch})
+    def save_player(self, d):
+        self.conn.execute("""
+                          INSERT INTO players
+                          (draft_year, name, pos, cfb_archetype, madden_archetype, school,
+                           class_year, age, height, weight, jersey, college_jersey, race, handedness,
+                           throwing_style, proj_round, pick_number, outcome_tag, dev_trait,
+                           ovr, college_ovr, attrs_json, abbrev_attrs_json, equipment_json,
+                           logo_path, portrait_path, raw_cfb_json, is_created)
+                          VALUES (:draft_year, :name, :pos, :cfb_archetype, :madden_archetype, :school,
+                                  :class, :age, :height, :weight, :jersey, :college_jersey, :race, :handedness,
+                                  :throwing_style, :proj_round, :pick_number, :outcome_tag, :dev_trait,
+                                  :ovr, :college_ovr, :attrs_json, :abbrev_attrs_json, :equipment_json,
+                                  :logo_path, :portrait_path, :raw_cfb_json, 0)
+                          """, {
+                              **d,
+                              'attrs_json': json.dumps(d.get('attrs', {})),
+                              'abbrev_attrs_json': json.dumps(d.get('abbrev_attrs', {})),
+                              'equipment_json': json.dumps(d.get('equipment', {})),
+                              'raw_cfb_json': json.dumps(d.get('raw_cfb', {})),
+                          })
         self.conn.commit()
 
-    # ... (Keep existing toggle_created_status, get_class, get_player_by_id, delete_player, get_dashboard_stats) ...
-    def toggle_created_status(self, player_id, current_status):
-        new_status = 0 if current_status == 1 else 1
-        self.cursor.execute("UPDATE rookies SET is_created = ? WHERE id = ?", (new_status, player_id))
+    def update_player(self, pid, d):
+        self.conn.execute("""
+                          UPDATE players
+                          SET draft_year=:draft_year,
+                              name=:name,
+                              pos=:pos,
+                              cfb_archetype=:cfb_archetype,
+                              madden_archetype=:madden_archetype,
+                              school=:school,
+                              class_year=:class,
+                              age=:age,
+                              height=:height,
+                              weight=:weight,
+                              jersey=:jersey,
+                              college_jersey=:college_jersey,
+                              race=:race,
+                              handedness=:handedness,
+                              throwing_style=:throwing_style,
+                              proj_round=:proj_round,
+                              pick_number=:pick_number,
+                              outcome_tag=:outcome_tag,
+                              dev_trait=:dev_trait,
+                              ovr=:ovr,
+                              college_ovr=:college_ovr,
+                              attrs_json=:attrs_json,
+                              abbrev_attrs_json=:abbrev_attrs_json,
+                              equipment_json=:equipment_json,
+                              logo_path=:logo_path,
+                              portrait_path=:portrait_path,
+                              raw_cfb_json=:raw_cfb_json
+                          WHERE id = :id
+                          """, {
+                              **d,
+                              'id': pid,
+                              'attrs_json': json.dumps(d.get('attrs', {})),
+                              'abbrev_attrs_json': json.dumps(d.get('abbrev_attrs', {})),
+                              'equipment_json': json.dumps(d.get('equipment', {})),
+                              'raw_cfb_json': json.dumps(d.get('raw_cfb', {})),
+                          })
         self.conn.commit()
-        return new_status
+
+    def toggle_created(self, pid, current):
+        new_val = 0 if current else 1
+        self.conn.execute("UPDATE players SET is_created=? WHERE id=?", (new_val, pid))
+        self.conn.commit()
+        return new_val
 
     def get_class(self, year):
-        try:
-            year_int = int(year)
-        except:
-            return []
-        self.cursor.execute("SELECT * FROM rookies WHERE draft_year = ? ORDER BY ovr_rating DESC", (year_int,))
-        return self.cursor.fetchall()
+        cur = self.conn.execute(
+            "SELECT * FROM players WHERE draft_year=? ORDER BY pick_number ASC",
+            (int(year),)
+        )
+        return [dict(r) for r in cur.fetchall()]
 
-    def get_player_by_id(self, pid):
-        self.cursor.execute("SELECT * FROM rookies WHERE id = ?", (pid,))
-        return self.cursor.fetchone()
+    def get_player(self, pid):
+        cur = self.conn.execute("SELECT * FROM players WHERE id=?", (pid,))
+        row = cur.fetchone()
+        return dict(row) if row else None
 
-    def delete_player(self, player_id):
-        self.cursor.execute("DELETE FROM rookies WHERE id = ?", (player_id,))
+    def delete_player(self, pid):
+        self.conn.execute("DELETE FROM players WHERE id=?", (pid,))
         self.conn.commit()
 
-    def get_dashboard_stats(self, year):
-        try:
-            year_int = int(year)
-        except:
-            return {"total": 0, "avg_ovr": 0, "pos_counts": [], "race_counts": []}
-        self.cursor.execute("SELECT COUNT(*), AVG(ovr_rating) FROM rookies WHERE draft_year = ?", (year_int,))
-        row = self.cursor.fetchone();
-        total = row[0] if row else 0;
-        avg_ovr = row[1] if row and row[1] else 0
-        self.cursor.execute("SELECT position, COUNT(*) FROM rookies WHERE draft_year = ? GROUP BY position",
-                            (year_int,))
-        pos_counts = self.cursor.fetchall()
-        self.cursor.execute("SELECT race, COUNT(*) FROM rookies WHERE draft_year = ? GROUP BY race", (year_int,))
-        race_counts = self.cursor.fetchall()
-        return {"total": total, "avg_ovr": round(avg_ovr, 1), "pos_counts": pos_counts, "race_counts": race_counts}
+    def get_used_picks(self, year):
+        cur = self.conn.execute(
+            "SELECT pick_number FROM players WHERE draft_year=? AND pick_number > 0",
+            (int(year),)
+        )
+        return {r[0] for r in cur.fetchall()}
 
-    def export_to_csv(self, year, filename):
-        data = self.get_class(year)
-        with open(filename, 'w', newline='') as f:
-            writer = csv.writer(f)
-            writer.writerow(
-                ["ID", "Year", "Name", "Pos", "School", "Class", "Age", "Ht", "Wt", "Jsy", "Race", "App", "Equip",
-                 "Round", "Tag", "Dev", "OVR", "Spd", "Acc", "Agi", "Str", "Stam", "Awr", "Inj", "Skills", "Created",
-                 "Logo", "Portrait", "Raw", "Archetype"])
-            writer.writerows(data)
+    def get_stats(self, year):
+        cur = self.conn.execute(
+            "SELECT COUNT(*), AVG(ovr) FROM players WHERE draft_year=?", (int(year),)
+        )
+        row = cur.fetchone()
+        total = row[0] or 0
+        avg   = round(row[1] or 0, 1)
+        pos_cur = self.conn.execute(
+            "SELECT pos, COUNT(*) FROM players WHERE draft_year=? GROUP BY pos", (int(year),)
+        )
+        dev_cur = self.conn.execute(
+            "SELECT dev_trait, COUNT(*) FROM players WHERE draft_year=? GROUP BY dev_trait",
+            (int(year),)
+        )
+        return {
+            'total': total, 'avg_ovr': avg,
+            'pos_counts': pos_cur.fetchall(),
+            'dev_counts': dev_cur.fetchall(),
+        }
 
-    def import_from_csv(self, filename, forced_year):
+    def import_csv(self, filepath, year, engine, ask_motion_cb=None):
         """
-        Robust Importer: Uses User-Defined Year
-
-        Imports raw college data.
-        Saves College OVR to the main rating slot.
-        Conversion to Madden OVR happens later in Creation Mode.
+        Import players from a CFB 26 CSV export.
+        ask_motion_cb: callable(name) → college_motion string or None
+                       Used to prompt the user for missing QB motion data.
+                       If None or returns None, a random motion is assigned.
         """
-        # --- 1. SETUP ENGINE ---
-        try:
-            engine = RookieEngine()
-        except NameError:
-            engine = None
-
-        # Read File
         rows = []
-        for enc in ['utf-8-sig', 'utf-8', 'cp1252', 'latin1']:
+        for enc in ('utf-8-sig', 'utf-8', 'cp1252', 'latin1'):
             try:
-                with open(filename, 'r', encoding=enc) as f:
+                with open(filepath, encoding=enc) as f:
                     rows = list(csv.DictReader(f))
                 break
             except UnicodeDecodeError:
                 continue
 
-        if not rows: return 0, 0, ["Error reading file"], []
+        if not rows:
+            return 0, 0, ['Could not read file']
 
-        # Analyze Headers
-        headers = list(rows[0].keys());
-        header_map = {re.sub(r'[^a-zA-Z0-9]', '', h).lower(): h for h in headers}
+        # Normalise header names
+        def find(row, *keys):
+            for k in keys:
+                for hdr, val in row.items():
+                    if re.sub(r'[^a-z0-9]', '', hdr.lower()) == re.sub(r'[^a-z0-9]', '', k.lower()):
+                        return str(val).strip()
+            return ''
 
-        # Helpers
-        def get_val(row_dict, candidates):
-            for k in candidates:
-                clean = re.sub(r'[^a-zA-Z0-9]', '', k).lower()
-                if clean in header_map: return str(row_dict.get(header_map[clean])).strip()
-            return ""
-
-        def get_int(row_dict, keys, d=0):
-            v = get_val(row_dict, keys)
-            try:
-                return int(float(re.sub(r"[^0-9.]", "", v)))
-            except:
-                return d
-
-        self.cursor.execute("SELECT draft_year, name, position, school FROM rookies")
-        existing = set(
-            (int(r[0]), str(r[1]).lower(), str(r[2]).lower(), str(r[3]).lower()) for r in self.cursor.fetchall())
-        new_data = []
-        count = 0
-        skipped = 0
+        used_picks = self.get_used_picks(year)
+        imported = skipped = 0
         errors = []
-
-        try:
-            target_year = int(forced_year)
-        except:
-            target_year = 2026
 
         for i, row in enumerate(rows):
             try:
-                # NAME LOGIC
-                name = get_val(row, ['name', 'playername', 'fullname', 'player', 'full name'])
-                if not name:
-                    f = get_val(row, ['first', 'firstname', 'first name'])
-                    l = get_val(row, ['last', 'lastname', 'last name'])
-                    if f or l: name = f"{f} {l}".strip()
+                name = find(row, 'name', 'player name', 'fullname')
+                if not name or len(name) < 2:
+                    continue
 
-                if "player count" in name.lower() or "total" in name.lower() or len(
-                    name) < 2 or name.isdigit(): continue
+                pos = find(row, 'pos', 'position').upper().split()[0]
+                if not pos:
+                    errors.append(f'Row {i}: missing position')
+                    continue
 
-                # POSITION
-                pos = get_val(row, ['pos', 'position', 'postion', 'archetype']).upper().split(" ")[0].split("-")[0]
-                if not pos: errors.append(f"Row {i}: Missing Position"); continue
+                cfb_arch = find(row, 'archetype', 'style', 'cfb archetype') or \
+                           (CFB_ARCHETYPES.get(pos, ['Balanced'])[0])
 
-                lookup = pos
-                if lookup in ['RILB', 'LILB']: lookup = 'MLB'
-                if lookup in ['ROLB', 'LOLB']: lookup = 'OLB'
-                if lookup in ['LE', 'RE']: lookup = 'DE'
+                school = find(row, 'school', 'college', 'team') or 'Unknown'
+                proj_round = find(row, 'round', 'proj round', 'projected round') or 'UDFA'
+                race = find(row, 'race', 'skin') or 'Dark African American'
+                handedness = find(row, 'handedness', 'hand', 'throws') or 'Right'
 
-                # SCHOOL & RACE
-                school = normalize_school(get_val(row, ['school', 'college', 'team']))
-                if (target_year, name.lower(), pos.lower(), school.lower()) in existing: skipped += 1; continue
+                # QB throwing motion
+                col_motion = find(row, 'motion', 'throwing motion', 'college motion',
+                                  'throw motion')
+                if pos == 'QB' and not col_motion:
+                    if ask_motion_cb:
+                        col_motion = ask_motion_cb(name)
+                    if not col_motion:
+                        col_motion = random.choice(CFB_QB_MOTIONS)
 
-                race = get_val(row, ['race', 'skin', 'face/race']).upper()
-                if "BLK" in race:
-                    final_race = "Dark African American"
-                elif "LBLK" in race:
-                    final_race ="Light African American"
-                elif "MUL" in race:
-                    final_race ="Medium African American"
-                elif "MEX" in race:
-                    final_race = "Spanish"
-                elif "WHT" in race:
-                    final_race = "White"
-                elif "API" in race:
-                    final_race = "Asian"
-                else:
-                    final_race = "Medium African American"
+                # Collect CFB key attribute values
+                cfb_attrs = {}
+                pos_dict = CFB_INPUT_ATTRIBUTES.get(pos, {})
+                keys = pos_dict.get(cfb_arch, pos_dict.get('Default', []))
+                for attr in keys:
+                    raw_key = re.sub(r'[^a-z0-9]', '', attr.lower())
+                    v = find(row, attr, raw_key)
+                    if v:
+                        try:
+                            cfb_attrs[attr] = int(float(re.sub(r'[^0-9.]', '', v)))
+                        except (ValueError, TypeError):
+                            pass
 
-                # EXTRACT SKILLS JSON
-                extracted = {}
-                allowed = engine.pos_config.get(lookup, [])
-                for abr, full in CSV_MAP.items():
-                    if full in allowed:
-                        v = get_val(row, [abr, full])
-                        if v:
-                            try:
-                                extracted[full] = int(float(re.sub(r"[^0-9.]", "", v)))
-                            except:
-                                pass
+                college_ovr = 0
+                for k in ('ovr', 'overall', 'rating', 'college ovr'):
+                    v = find(row, k)
+                    if v:
+                        try:
+                            college_ovr = int(float(v))
+                            break
+                        except (ValueError, TypeError):
+                            pass
 
-                # ARCHETYPE & ROUND
-                raw_arch = get_val(row, ['archetype', 'style', 'playstyle'])
-                if not raw_arch or len(raw_arch) < 3:
-                   if engine:
-                        valid_archs = engine.get_pos_archetypes(lookup)
-                        final_arch = valid_archs[0]
-                   else: final_arch = "Balanced"
-                else: final_arch = raw_arch.title()
-                # --------------------------------
+                raw = {
+                    'draft_year':     int(year),
+                    'name':           name,
+                    'pos':            pos,
+                    'cfb_archetype':  cfb_arch,
+                    'school':         school,
+                    'class':          find(row, 'class', 'year', 'class year') or 'JR',
+                    'college_ovr':    college_ovr,
+                    'height':         find(row, 'height', 'ht') or "6'0",
+                    'weight':         find(row, 'weight', 'wt') or '210',
+                    'jersey':         find(row, 'jersey', 'jsy', 'number') or '0',
+                    'race':           race,
+                    'handedness':     handedness,
+                    'college_motion': col_motion,
+                    'proj_round':     proj_round,
+                    'cfb_attrs':      cfb_attrs,
+                }
 
-                p_round = get_val(row, ['round', 'projected', 'proj round']) or "UDFA"
-                tag, _ = engine.determine_draft_outcome(p_round) if engine else ("Standard", 1.0)
-                dev = engine.generate_dev_trait(tag) if engine else "Normal"
-
-                # CAPTURE ATTRIBUTES(Raw from CSV)
-                raw_college_ovr = get_int(row, ['ovr', 'overall', 'rating'], 70)
-                p_spd = get_int(row, ['spd', 'speed'], 80)
-                p_acc = get_int(row, ['acc', 'accel', 'acceleration'], 80)
-                p_agi = get_int(row, ['agi', 'agility'], 80)
-                p_str = get_int(row, ['str', 'strength'], 70)
-                p_stm = get_int(row, ['stm', 'stamina', 'sta'], 80)
-                p_awr = get_int(row, ['awr', 'awareness'], 60)
-                p_inj = get_int(row, ['inj', 'injury'], 85)
-
-                # Inject archetype into raw data for engine
-                raw_dict = extracted.copy()
-                raw_dict['archetype'] = final_arch
-                raw_dict['proj_round'] = p_round
-                raw_dict['pos'] = pos
-                raw_dict['ovr'] = get_int(row, ['ovr', 'overall'])
-
-                # INSERT ENTRY (Fixed bindings: 29 items)
-                # IMPORTANT: We save raw_college_ovr into the main OVR slot.
-                # Creation Mode will detect this later and convert it.
-                entry = (
-                    target_year, name, pos, school, get_val(row, ['class', 'year']) or "FR",
-                    get_int(row, ['age'], 21), get_val(row, ['ht', 'height']) or "6'0",
-                    get_int(row, ['wt', 'weight'], 200),
-                    get_int(row, ['jsy', 'jersey', 'num'], 0), final_race, "", "",
-                    p_round, tag, dev,
-                    raw_college_ovr,
-                    p_spd, p_acc, p_agi, p_str, p_stm, p_awr, p_inj,  # <-- Added: 7 Physical Stats
-                    json.dumps(extracted), 0, "", "", json.dumps(raw_dict), final_arch
-                )
-                new_data.append(entry); count += 1
+                result = engine.convert_player(raw, used_picks)
+                self.save_player(result)
+                used_picks.add(result['pick_number'])
+                imported += 1
 
             except Exception as e:
-                errors.append(f"Row {i}: {e}")
+                errors.append(f'Row {i} ({row.get("name","?")}): {e}')
 
-        if new_data:
-            self.cursor.executemany("""
-                INSERT INTO rookies (draft_year, name, position, school, class_year, age, height, weight, jersey_num, race, 
-                                   appearance_notes, equipment_notes, projected_round, draft_grade_tag, dev_trait, ovr_rating, 
-                                   speed, acceleration, agility, strength, stamina, awareness, injury, skills_json, is_created, logo_path, portrait_path, raw_inputs, archetype)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """, new_data)
-            self.conn.commit()
-        return count, skipped, errors, []
+        return imported, skipped, errors
+
+    def export_csv(self, year, filepath):
+        players = self.get_class(year)
+        if not players:
+            return
+        # Filter out JSON columns for a cleaner CSV
+        clean_rows = []
+        for p in players:
+            d = dict(p)
+            for k in list(d.keys()):
+                if k.endswith('_json'):
+                    d.pop(k)
+            clean_rows.append(d)
+
+        with open(filepath, 'w', newline='', encoding='utf-8') as f:
+            w = csv.DictWriter(f, fieldnames=clean_rows[0].keys())
+            w.writeheader()
+            w.writerows(clean_rows)
 
     def close(self):
         self.conn.close()
 
 
-# --- 3. LOGO MANAGER ---
+# =============================================================================
+# SECTION 5: LOGO MANAGER
+# =============================================================================
+
 class LogoManager:
-    def __init__(self):
-        self.cache_dir = "logos"
-        if not os.path.exists(self.cache_dir):
-            os.makedirs(self.cache_dir)
-        self.school_domains = SCHOOL_MAP.copy()
+    def __init__(self, cache_dir='logos'):
+        self.cache_dir = cache_dir
+        os.makedirs(cache_dir, exist_ok=True)
 
-    def get_local_path(self, school_name):
-        safe_name = "".join(c for c in school_name if c.isalnum()).rstrip()
-        return os.path.join(self.cache_dir, f"{safe_name}.png")
+    def _local_path(self, school):
+        safe = re.sub(r'[^a-zA-Z0-9]', '', school)
+        return os.path.join(self.cache_dir, f'{safe}.png')
 
-    def create_placeholder(self, school_name, path):
-        if not HAS_IMG_LIBS: return
-        try:
-            img = Image.new('RGB', (100, 100), color=(50, 50, 50))
-            d = ImageDraw.Draw(img)
-            img.save(path)
-        except:
-            pass
-
-    def fetch_logo(self, school_name, callback=None):
-        if not HAS_IMG_LIBS: return
+    def fetch_logo(self, school, callback=None):
+        if not HAS_IMG_LIBS:
+            return
 
         def run():
-            local_path = self.get_local_path(school_name)
-            if os.path.exists(local_path):
-                if callback: callback(local_path)
+            path = self._local_path(school)
+            if os.path.exists(path):
+                if callback:
+                    callback(path)
                 return
-
-            clean_name = school_name.lower().strip()
-            domain = clean_name.replace(" ", "") + ".edu"
-            url = f"https://www.google.com/s2/favicons?domain={domain}&sz=128"
-
             try:
-                response = requests.get(url, timeout=3)
-                if response.status_code == 200:
-                    with open(local_path, 'wb') as f:
-                        f.write(response.content)
-                    if callback: callback(local_path)
-                else:
-                    self.create_placeholder(school_name, local_path)
-                    if callback: callback(local_path)
-            except:
-                self.create_placeholder(school_name, local_path)
-                if callback: callback(local_path)
+                domain = school.lower().replace(' ', '') + '.edu'
+                url = f'https://www.google.com/s2/favicons?domain={domain}&sz=128'
+                r = requests.get(url, timeout=3)
+                if r.status_code == 200:
+                    with open(path, 'wb') as f:
+                        f.write(r.content)
+                    if callback:
+                        callback(path)
+            except Exception:
+                pass
 
         threading.Thread(target=run, daemon=True).start()
 
 
+# =============================================================================
+# SECTION 6: SCROLLABLE FRAME WIDGET
+# =============================================================================
+
 class ScrollableFrame(tk.Frame):
-    def __init__(self, container, *args, **kwargs):
-        super().__init__(container, *args, **kwargs)
-        self.canvas = tk.Canvas(self, bg="#1e1e1e", highlightthickness=0)
-        self.scrollbar = ttk.Scrollbar(self, orient="vertical", command=self.canvas.yview)
-        self.scrollable_window = tk.Frame(self.canvas, bg="#1e1e1e")
-        self.scrollable_window.bind("<Configure>",
-                                    lambda e: self.canvas.configure(scrollregion=self.canvas.bbox("all")))
-        self.window_id = self.canvas.create_window((0, 0), window=self.scrollable_window, anchor="nw")
-        self.canvas.configure(yscrollcommand=self.scrollbar.set)
-        self.canvas.pack(side="left", fill="both", expand=True)
-        self.scrollbar.pack(side="right", fill="y")
-        self.canvas.bind("<Configure>", self._on_canvas_configure)
-        self.canvas.bind_all("<MouseWheel>", self._on_mousewheel)
+    def __init__(self, parent, **kwargs):
+        super().__init__(parent, **kwargs)
+        bg = kwargs.get('bg', '#1e1e1e')
+        self.canvas = tk.Canvas(self, bg=bg, highlightthickness=0)
+        self.vbar   = ttk.Scrollbar(self, orient='vertical', command=self.canvas.yview)
+        self.inner  = tk.Frame(self.canvas, bg=bg)
+        self._win   = self.canvas.create_window((0, 0), window=self.inner, anchor='nw')
+        self.canvas.configure(yscrollcommand=self.vbar.set)
+        self.inner.bind('<Configure>',
+                        lambda e: self.canvas.configure(
+                            scrollregion=self.canvas.bbox('all')))
+        self.canvas.bind('<Configure>',
+                         lambda e: self.canvas.itemconfig(self._win, width=e.width))
+        self.canvas.pack(side='left', fill='both', expand=True)
+        self.vbar.pack(side='right', fill='y')
+        self.canvas.bind_all('<MouseWheel>',
+                             lambda e: self.canvas.yview_scroll(
+                                 int(-1 * e.delta / 120), 'units')
+                             if self.canvas.winfo_exists() else None)
 
-    def _on_canvas_configure(self, event):
-        self.canvas.itemconfig(self.window_id, width=event.width)
 
-    def _on_mousewheel(self, event):
-        if self.canvas.winfo_exists():
-            self.canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
+# =============================================================================
+# SECTION 7: MAIN APPLICATION
+# =============================================================================
+
+DARK   = '#1e1e1e'
+DARK2  = '#2d2d2d'
+ACCENT = '#00bfff'
+GREEN  = '#4cd137'
+AMBER  = '#f0ad4e'
+RED    = '#e84118'
+WHITE  = '#ffffff'
+GREY   = '#888888'
+
+FONT_TITLE  = ('Impact', 22)
+FONT_HEAD   = ('Arial', 12, 'bold')
+FONT_BODY   = ('Arial', 11)
+FONT_SMALL  = ('Arial', 9)
+FONT_TINY   = ('Arial', 8)
 
 
-# --- 4. UI ---
-class MaddenScoutApp(tk.Tk):
+def lbl(parent, text, fg=WHITE, bg=DARK, font=FONT_BODY, **kw):
+    return tk.Label(parent, text=text, fg=fg, bg=bg, font=font, **kw)
+
+
+def btn(parent, text, cmd, bg='#333', fg=WHITE, **kw):
+    return tk.Button(parent, text=text, command=cmd, bg=bg, fg=fg,
+                     relief='flat', padx=8, pady=4, cursor='hand2', **kw)
+
+
+class App(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("Madden Scout - Initializing...")
-        self.geometry("1400x850")
-        self.configure(bg="#1e1e1e")
-        self.update()
+        self.title('Madden Draft Class Converter')
+        self.geometry('1440x860')
+        self.configure(bg=DARK)
+        self.minsize(1100, 700)
 
-        self.engine = RookieEngine()
+        self.engine   = RookieEngine()
         self.logo_mgr = LogoManager()
+        self.portrait_dir = 'player_portraits'
+        os.makedirs(self.portrait_dir, exist_ok=True)
 
-        self.portrait_dir = "player_portraits"
-        if not os.path.exists(self.portrait_dir):
-            os.makedirs(self.portrait_dir)
+        self.year_var = tk.StringVar(value='2026')
+        self.db_path  = DB_NAME
 
-        self.current_screen_name = "setup"
-        self.draft_year_var = tk.StringVar(value="2026")
-        self.pos_var = tk.StringVar(value="QB")
-        self.scout_data = {}
-        self.target_db_path = "madden_draft_v17.db"
+        self._load_config()
 
-        session_resumed = self.handle_startup()
+        # Initialize DB (either default or from config)
+        self.db = DraftDB(self.db_path)
+        self.title(f'Madden Draft Class Converter — {os.path.basename(self.db_path)}')
 
+        self._build_toolbar()
+
+        # Main scrollable area
+        self._scroll = ScrollableFrame(self, bg=DARK)
+        self._scroll.pack(fill='both', expand=True, padx=4, pady=4)
+        self.page = self._scroll.inner
+
+        self.protocol('WM_DELETE_WINDOW', self._on_close)
+        self.show_roster()
+
+    # ---- Config persistence -------------------------------------------------
+
+    def _load_config(self):
         try:
-            self.db = DraftClassDB(self.target_db_path)
-        except sqlite3.DatabaseError:
-            import time
-            bad_filename = f"{self.target_db_path}.corrupted_{int(time.time())}"
-            if os.path.exists(self.target_db_path):
-                try:
-                    os.rename(self.target_db_path, bad_filename)
-                except OSError:
-                    os.remove(self.target_db_path)
-            messagebox.showwarning("Database Repaired",
-                                   f"Database corrupted. Archived as: {bad_filename}\nFresh DB created.")
-            self.db = DraftClassDB(self.target_db_path)
-            session_resumed = False
-
-        self.title(f"Madden Scout - {os.path.basename(self.target_db_path)}")
-        self.create_toolbar()
-        self.main_scroll_wrapper = ScrollableFrame(self, bg="#1e1e1e")
-        self.main_scroll_wrapper.pack(fill="both", expand=True, padx=5, pady=5)
-        self.container = self.main_scroll_wrapper.scrollable_window
-
-        if session_resumed:
-            self.route_to_screen()
-        else:
-            self.show_setup_screen()
-        self.protocol("WM_DELETE_WINDOW", self.on_closing)
-
-    def handle_startup(self):
-        config_file = "scout_config.json"
-        if not os.path.exists(config_file): return False
-        try:
-            with open(config_file, 'r') as f:
-                data = json.load(f)
-            last_db = data.get('last_db')
-            if data.get('auto_resume', False) and last_db and os.path.exists(last_db):
-                self.target_db_path = last_db;
-                self.draft_year_var.set(data.get('last_year', '2026'))
-                self.current_screen_name = data.get('last_screen', 'setup');
-                return True
-            if last_db and os.path.exists(last_db):
-                msg = f"Found previously used database:\n{os.path.basename(last_db)}\n\nLoad this file?"
-                if messagebox.askyesno("Load Database", msg, parent=self):
-                    self.target_db_path = last_db;
-                    return False
-        except:
-            pass
-        return False
-
-    def save_config(self, auto_resume=False):
-        data = {'last_db': self.target_db_path, 'last_year': self.draft_year_var.get(),
-                'last_screen': self.current_screen_name, 'auto_resume': auto_resume}
-        try:
-            with open("scout_config.json", 'w') as f:
-                json.dump(data, f)
-        except:
+            if os.path.exists('scout_config.json'):
+                with open('scout_config.json') as f:
+                    cfg = json.load(f)
+                last = cfg.get('last_db', DB_NAME)
+                if last:
+                    self.db_path = last
+                self.year_var.set(cfg.get('last_year', '2026'))
+        except Exception:
             pass
 
-    def on_closing(self):
-        if messagebox.askyesno("Save Session", "Save progress for next time?", parent=self):
-            self.save_config(auto_resume=True)
-        else:
-            self.save_config(auto_resume=False)
+    def _save_config(self):
+        try:
+            with open('scout_config.json', 'w') as f:
+                json.dump({'last_db': self.db_path,
+                           'last_year': self.year_var.get()}, f)
+        except Exception:
+            pass
+
+    def _on_close(self):
+        self._save_config()
         self.destroy()
 
-    def route_to_screen(self):
-        if self.current_screen_name == "roster":
-            self.show_roster_screen()
-        elif self.current_screen_name == "dashboard":
-            self.show_dashboard_screen()
-        elif self.current_screen_name == "creation":
-            self.show_creation_mode()
-        else:
-            self.show_setup_screen()
+    # ---- Toolbar / Menu -----------------------------------------------------
 
-    def create_toolbar(self):
-        menubar = tk.Menu(self)
-        file_menu = tk.Menu(menubar, tearoff=0)
-        file_menu.add_command(label="Open Database...", command=self.open_database)
-        file_menu.add_command(label="Export Class to CSV", command=self.export_csv)
-        file_menu.add_command(label="Import Class from CSV", command=self.import_csv)
-        file_menu.add_separator()
-        file_menu.add_command(label="Exit", command=self.on_closing)
-        menubar.add_cascade(label="File", menu=file_menu)
+    def _build_toolbar(self):
+        mb = tk.Menu(self)
+        # File
+        fm = tk.Menu(mb, tearoff=0)
+        fm.add_command(label='New Database…', command=self._new_db)
+        fm.add_command(label='Open Database…', command=self._open_db)
+        fm.add_command(label='Save Database As…', command=self._save_as_db)
+        fm.add_separator()
+        fm.add_command(label='Export Class to CSV', command=self._export_csv)
+        fm.add_command(label='Import CSV from CFB 26', command=self._import_csv)
+        fm.add_separator()
+        fm.add_command(label='Exit', command=self._on_close)
+        mb.add_cascade(label='File', menu=fm)
+        # View
+        vm = tk.Menu(mb, tearoff=0)
+        vm.add_command(label='Add Player',    command=self.show_add_player)
+        vm.add_command(label='Roster Board',  command=self.show_roster)
+        vm.add_command(label='Creation Mode', command=self.show_creation_mode)
+        vm.add_command(label='Dashboard',     command=self.show_dashboard)
+        mb.add_cascade(label='View', menu=vm)
+        self.config(menu=mb)
 
-        view_menu = tk.Menu(menubar, tearoff=0)
-        view_menu.add_command(label="Creation Mode (Checklist)", command=self.show_creation_mode)
-        view_menu.add_command(label="Class Dashboard", command=self.show_dashboard_screen)
-        view_menu.add_command(label="Roster List", command=self.show_roster_screen)
-        view_menu.add_command(label="Add New Player", command=self.show_setup_screen)
-        menubar.add_cascade(label="View", menu=view_menu)
+    # ---- Page helpers -------------------------------------------------------
 
-        edit_menu = tk.Menu(menubar, tearoff=0)
-        edit_menu.add_command(label="Edit Selected Player", command=self.edit_selected_player)
-        edit_menu.add_command(label="Delete Selected Player", command=self.delete_selected_player)
-        edit_menu.add_separator()
-        edit_menu.add_command(label="Recalculate All Overalls (Max 80)", command=self.recalculate_database)
-        menubar.add_cascade(label="Edit", menu=edit_menu)
-        self.config(menu=menubar)
+    def _clear(self):
+        for w in self.page.winfo_children():
+            w.destroy()
 
-    def open_database(self):
-        f = filedialog.askopenfilename(filetypes=[("SQLite DB", "*.db")])
-        if f:
-            self.db.close();
-            self.db = DraftClassDB(f)
-            self.target_db_path = f;
-            self.save_config(auto_resume=False)
-            self.title(f"Madden 26 Scout - {os.path.basename(f)}")
-            self.show_roster_screen()
+    def _page_header(self, title, subtitle=None):
+        f = tk.Frame(self.page, bg=DARK)
+        f.pack(fill='x', padx=20, pady=(12, 4))
+        lbl(f, title, font=FONT_TITLE, fg=ACCENT, bg=DARK).pack(side='left')
+        if subtitle:
+            lbl(f, f'  {subtitle}', font=FONT_SMALL, fg=GREY, bg=DARK).pack(
+                side='left', padx=8, anchor='s')
+        return f
 
-    def export_csv(self):
-        yr = self.draft_year_var.get()
-        f = filedialog.asksaveasfilename(defaultextension=".csv", initialfile=f"DraftClass_{yr}.csv",
-                                         filetypes=[("CSV", "*.csv")])
-        if f: self.db.export_to_csv(yr, f); messagebox.showinfo("Export", "Success!")
+    # ---- Database open/export/import ----------------------------------------
 
-    def import_csv(self):
-        # 1. Ask for Year FIRST
-        target_year = simpledialog.askstring("Input", "Which Draft Class Year is this for?", parent=self,
-                                             initialvalue=self.draft_year_var.get())
+    def _open_db(self):
+        path = filedialog.askopenfilename(filetypes=[('SQLite DB', '*.db')])
+        if path:
+            self.db.close()
+            self.db_path = path
+            self.db = DraftDB(path)
+            self._save_config()
+            self.title(f'Madden Draft Class Converter — {os.path.basename(path)}')
+            self.show_roster()
 
-        if not target_year: return  # User cancelled
-
-        # 2. Select File
-        f = filedialog.askopenfilename(filetypes=[("CSV Files", "*.csv")])
-        if f:
-            if messagebox.askyesno("Import", f"Import players into the {target_year} Class?", parent=self):
+    def _new_db(self):
+        path = filedialog.asksaveasfilename(
+            defaultextension='.db',
+            filetypes=[('SQLite DB', '*.db')])
+        if path:
+            if os.path.exists(path):
                 try:
-                    # 3. Pass target_year to the DB function
-                    c, s, errs, _ = self.db.import_from_csv(f, target_year)
-
-                    msg = f"Imported {c} players into {target_year}.\nSkipped {s} duplicates."
-
-                    # 4. Auto-switch view to that year
-                    self.draft_year_var.set(target_year)
-                    msg += f"\n\nSwitched view to Class {target_year}"
-
-                    if errs: msg += f"\n\nErrors encountered: \n{errs[0]}"
-                    messagebox.showinfo("Import Results", msg, parent=self)
-
-                    self.show_roster_screen()
+                    os.remove(path)
                 except Exception as e:
-                    messagebox.showerror("Error", str(e), parent=self)
+                    messagebox.showerror('Error', f'Could not overwrite file: {e}')
+                    return
+            self.db.close()
+            self.db_path = path
+            self.db = DraftDB(path)
+            self._save_config()
+            self.title(f'Madden Draft Class Converter — {os.path.basename(path)}')
+            self.show_roster()
+            messagebox.showinfo('New Database', f'Created new database:\n{path}')
 
-    def recalculate_database(self):
-        if not messagebox.askyesno("Recalculate All?",
-                                   "Update ALL players to new Max 80 OVR scale?\nIndividual stats remain same."): return
-        year = self.draft_year_var.get();
-        players = self.db.get_class(year);
-        count = 0
-        for p in players:
+    def _save_as_db(self):
+        path = filedialog.asksaveasfilename(
+            defaultextension='.db',
+            filetypes=[('SQLite DB', '*.db')])
+        if path:
+            if path == self.db_path:
+                messagebox.showwarning('Warning', 'Cannot save as the same file.')
+                return
             try:
-                skills = json.loads(p[24])
-            except:
-                skills = {}
-            new_ovr = self.engine.calculate_ovr_from_stats(p[17], p[22], skills, p[15])
-            self.db.cursor.execute("UPDATE rookies SET ovr_rating = ? WHERE id = ?", (new_ovr, p[0]))
-            count += 1
-        self.db.conn.commit()
-        messagebox.showinfo("Success", f"Updated {count} players.");
-        if self.current_screen_name == "roster": self.show_roster_screen()
+                self.db.close()
+                shutil.copy2(self.db_path, path)
+                self.db_path = path
+                self.db = DraftDB(path)
+                self._save_config()
+                self.title(f'Madden Draft Class Converter — {os.path.basename(path)}')
+                messagebox.showinfo('Save As', f'Database saved as:\n{path}')
+            except Exception as e:
+                messagebox.showerror('Error', f'Failed to save database: {e}')
+                # Attempt to reopen original
+                self.db = DraftDB(self.db_path)
 
-    # --- UI SCREENS ---
-    def show_setup_screen(self):
-        for w in self.container.winfo_children(): w.destroy()
-        self.current_logo_path = "";
-        self.current_portrait_path = ""
-        tk.Label(self.container, text="New Prospect", font=("Impact", 20), bg="#1e1e1e", fg="white").pack(pady=10)
+    def _export_csv(self):
+        yr = self.year_var.get()
+        path = filedialog.asksaveasfilename(
+            defaultextension='.csv',
+            initialfile=f'DraftClass_{yr}.csv',
+            filetypes=[('CSV', '*.csv')])
+        if path:
+            self.db.export_csv(yr, path)
+            messagebox.showinfo('Export', f'Exported {yr} class to:\n{path}')
 
-        f = tk.Frame(self.container, bg="#1e1e1e");
-        f.pack()
-        tk.Label(f, text="Year:", bg="#1e1e1e", fg="#ccc").grid(row=0, column=0)
-        tk.Entry(f, textvariable=self.draft_year_var, width=8).grid(row=0, column=1)
+    def _import_csv(self):
+        yr = simpledialog.askstring('Import Year',
+                                    'Which draft year is this class for?',
+                                    initialvalue=self.year_var.get(),
+                                    parent=self)
+        if not yr:
+            return
+        path = filedialog.askopenfilename(filetypes=[('CSV', '*.csv')])
+        if not path:
+            return
 
-        def update_logo(path):
-            if HAS_IMG_LIBS and os.path.exists(path):
-                # Open and convert to RGBA to ensure transparency is handled
-                img = Image.open(path).convert("RGBA")
+        # Callback for missing QB motion
+        def ask_motion(player_name):
+            ans = simpledialog.askstring(
+                'QB Throwing Motion',
+                f'{player_name} is a QB.\n'
+                f'Enter CFB 26 throwing motion or leave blank to randomise.\n'
+                f'Options: {", ".join(CFB_QB_MOTIONS)}',
+                parent=self)
+            if ans and ans.strip() in CFB_QB_MOTIONS:
+                return ans.strip()
+            return None  # will be randomised by importer
 
-                # Calculate aspect ratio to prevent squishing
-                img.thumbnail((120, 120), Image.Resampling.LANCZOS)
+        c, s, errs = self.db.import_csv(
+            path, int(yr), self.engine, ask_motion_cb=ask_motion)
+        self.year_var.set(yr)
+        msg = f'Imported {c} players into {yr}.'
+        if errs:
+            msg += f'\n\nFirst error:\n{errs[0]}'
+        messagebox.showinfo('Import Results', msg, parent=self)
+        self.show_roster()
 
-                photo = ImageTk.PhotoImage(img)
-                self.logo_lbl.config(image=photo, width=120, height=120);
-                self.logo_lbl.image = photo
-                self.current_logo_path = path
+    # =========================================================================
+    # SCREEN: ADD / EDIT PLAYER
+    # =========================================================================
 
-        def upload_pic():
-            f = filedialog.askopenfilename(filetypes=[("Images", "*.png;*.jpg")])
-            if f:
-                path = os.path.join(self.portrait_dir, f"{uuid.uuid4()}{os.path.splitext(f)[1]}")
-                shutil.copy(f, path);
-                self.current_portrait_path = path
-                img = ImageTk.PhotoImage(Image.open(path).resize((100, 100)));
-                self.port_lbl.config(image=img, text="");
-                self.port_lbl.image = img
+    def show_add_player(self, edit_id=None):
+        self._clear()
+        is_edit   = edit_id is not None
+        edit_data = self.db.get_player(edit_id) if is_edit else {}
 
-        gf = tk.LabelFrame(self.container, text="Bio", bg="#1e1e1e", fg="#4cd137");
-        gf.pack(padx=20, pady=10)
-        self.logo_lbl = tk.Label(gf, bg="#222", width=10, height=5);
-        self.logo_lbl.grid(row=0, column=4, rowspan=3, padx=15, sticky="nsew")
-        self.port_lbl = tk.Label(gf, text="No Img", bg="#222", fg="#555", width=10, height=5);
-        self.port_lbl.grid(row=2, column=4, rowspan=2, padx=10)
-        tk.Button(gf, text="Upload", command=upload_pic, bg="#333", fg="white").grid(row=4, column=4)
+        self._page_header('Edit Player' if is_edit else 'New Prospect',
+                          edit_data.get('name') if is_edit else None)
 
-        tk.Label(gf, text="Name:", bg="#1e1e1e", fg="white").grid(row=0, column=0);
-        self.name_e = tk.Entry(gf);
-        self.name_e.grid(row=0, column=1)
-        tk.Label(gf, text="School:", bg="#1e1e1e", fg="white").grid(row=0, column=2);
-        self.school_e = tk.Entry(gf);
-        self.school_e.grid(row=0, column=3)
-        self.school_e.bind("<FocusOut>", lambda e: self.logo_mgr.fetch_logo(self.school_e.get(), update_logo))
+        # ---- Year row -------------------------------------------------------
+        yr_row = tk.Frame(self.page, bg=DARK)
+        yr_row.pack(fill='x', padx=20, pady=4)
+        lbl(yr_row, 'Draft Year:', bg=DARK).pack(side='left')
+        yr_e = tk.Entry(yr_row, textvariable=self.year_var, width=8)
+        yr_e.pack(side='left', padx=6)
 
-        # Position & Archetype Logic
-        tk.Label(gf, text="Pos:", bg="#1e1e1e", fg="white").grid(row=1, column=0)
-        pos_menu = tk.OptionMenu(gf, self.pos_var, *self.engine.pos_config.keys())
-        pos_menu.grid(row=1, column=1)
+        # ---- Bio frame ------------------------------------------------------
+        bio_outer = tk.LabelFrame(self.page, text=' Player Bio ',
+                                  bg=DARK2, fg=ACCENT, font=FONT_HEAD)
+        bio_outer.pack(fill='x', padx=20, pady=6)
 
-        tk.Label(gf, text="Jersey #:", bg="#1e1e1e", fg="white").grid(row=2, column=0)
-        self.jersey_var = tk.Entry(gf, width=8)
-        self.jersey_var.grid(row=2, column=1)
+        bio = tk.Frame(bio_outer, bg=DARK2)
+        bio.pack(fill='x', padx=10, pady=8)
 
-        tk.Label(gf, text="Archetype:", bg="#1e1e1e", fg="#f0ad4e").grid(row=1, column=2)
-        self.arch_var = tk.StringVar()
-        self.arch_cb = ttk.Combobox(gf, textvariable=self.arch_var, width=15)
-        self.arch_cb.grid(row=1, column=3)
+        inputs = {}
 
-        def update_archetypes(*args):
-            opts = self.engine.get_pos_archetypes(self.pos_var.get())
-            self.arch_cb['values'] = opts
-            if opts: self.arch_cb.set(opts[0])
+        def row_entry(parent, label, key, default='', width=18, r=0, c=0):
+            lbl(parent, label+':', bg=DARK2, fg=WHITE,
+                font=FONT_SMALL).grid(row=r, column=c, sticky='e', padx=4, pady=3)
+            e = tk.Entry(parent, width=width)
+            e.insert(0, str(edit_data.get(key, default)))
+            e.grid(row=r, column=c+1, sticky='w', padx=4, pady=3)
+            inputs[key] = e
 
-        self.pos_var.trace_add("write", update_archetypes)
-        update_archetypes()  # Init
+        row_entry(bio, 'Name', 'name', '', 22, 0, 0)
+        row_entry(bio, 'School', 'school', '', 22, 0, 2)
+        row_entry(bio, 'Height', 'height', "6'0", 8, 1, 0)
+        row_entry(bio, 'Weight', 'weight', '210', 6, 1, 2)
+        row_entry(bio, 'Jersey', 'jersey', '', 6, 1, 4)
+        row_entry(bio, 'College OVR', 'college_ovr', '75', 6, 2, 0)
 
-        tk.Label(gf, text="Class:", bg="#1e1e1e", fg="white").grid(row=2, column=2);
-        self.cls_var = tk.StringVar(value="JR");
-        tk.OptionMenu(gf, self.cls_var, "SO(RS)", "JR", "JR(RS)", "SR", "SR(RS)").grid(row=2, column=3)
-        tk.Label(gf, text="College OVR:", bg="#1e1e1e", fg="#4cd137").grid(row=2, column=7)
-        self.college_ovr_e = tk.Entry(gf, width=8)
-        self.college_ovr_e.insert(0, "75")
-        self.college_ovr_e.grid(row=2, column=8)
-        tk.Label(gf, text="Height:", bg="#1e1e1e", fg="#ccc").grid(row=3, column=2);
-        self.ht_e = tk.Entry(gf, width=8);
-        self.ht_e.grid(row=3, column=3)
+        # College jersey number (separate from Madden jersey)
+        lbl(bio, 'College Jersey #:', bg=DARK2, fg=WHITE,
+            font=FONT_SMALL).grid(row=2, column=2, sticky='e', padx=4, pady=3)
+        college_jersey_e = tk.Entry(bio, width=6)
+        college_jersey_e.insert(0, str(edit_data.get('college_jersey',
+                                                     edit_data.get('jersey'))))
+        college_jersey_e.grid(row=2, column=3, sticky='w', padx=4, pady=3)
+        inputs['college_jersey'] = college_jersey_e
 
-        tk.Label(gf, text="Weight:", bg="#1e1e1e", fg="#ccc").grid(row=3, column=0);
-        self.wt_e = tk.Entry(gf, width=8);
-        self.wt_e.grid(row=3, column=1)
-        tk.Label(gf, text="Round:", bg="#1e1e1e", fg="#f0ad4e").grid(row=4, column=2);
-        self.rd_var = tk.StringVar(value="1st Round");
-        tk.OptionMenu(gf, self.rd_var, "1st Round", "2nd Round", "3rd Round", "4th Round", "5th Round", "6th Round", "7th Round", "UDFA").grid(row=4, column=3)
+        # Position dropdown
+        pos_var = tk.StringVar(value=edit_data.get('pos', 'QB'))
+        lbl(bio, 'Position:', bg=DARK2, font=FONT_SMALL).grid(row=0, column=4, sticky='e', padx=4)
+        pos_cb = ttk.Combobox(bio, textvariable=pos_var, values=ALL_POSITIONS,
+                              width=8, state='readonly')
+        pos_cb.grid(row=0, column=5, sticky='w', padx=4)
 
-        tk.Label(gf, text="Race:", bg="#1e1e1e", fg="#ccc").grid(row=4, column=0);
-        self.race_var = tk.StringVar(value="Dark African American");
-        tk.OptionMenu(gf, self.race_var, "Dark African American", "Medium African American", "Light African American", "White", "Asian", "Spanish").grid(row=4,
-                                                                                                          column=1)
+        # Class dropdown
+        cls_var = tk.StringVar(value=edit_data.get('class_year', 'JR'))
+        lbl(bio, 'Class:', bg=DARK2, font=FONT_SMALL).grid(row=1, column=4, sticky='e', padx=4)
+        ttk.Combobox(bio, textvariable=cls_var, values=CLASS_OPTIONS,
+                     width=10, state='readonly').grid(row=1, column=5, sticky='w', padx=4)
 
-        tk.Button(self.container, text="Next ->", command=self.show_stats_entry, bg="#007acc", fg="white").pack(pady=15)
+        # Race dropdown
+        race_var = tk.StringVar(value=edit_data.get('race', 'Dark African American'))
+        lbl(bio, 'Race:', bg=DARK2, font=FONT_SMALL).grid(row=2, column=4, sticky='e', padx=4)
+        ttk.Combobox(bio, textvariable=race_var, values=RACE_OPTIONS,
+                     width=22, state='readonly').grid(row=2, column=5, sticky='w', padx=4)
 
-    def show_stats_entry(self):
-        if not self.name_e.get(): return messagebox.showerror("Error", "Name required")
-        self.raw_inputs = {
-            'draft_year': self.draft_year_var.get(), 'name': self.name_e.get(), 'school': self.school_e.get(),
-            'pos': self.pos_var.get(), 'class': self.cls_var.get(), 'ovr': self.college_ovr_e.get(), 'height': self.ht_e.get(),
-            'weight': self.wt_e.get(),
-            'proj_round': self.rd_var.get(), 'race': self.race_var.get(), 'logo': self.current_logo_path,
-            'portrait': self.current_portrait_path,
-            'jersey': self.jersey_var.get(), 'equip': '', 'archetype': self.arch_var.get()
-        }
+        # Round dropdown
+        rnd_var = tk.StringVar(value=edit_data.get('proj_round', '1st Round'))
+        lbl(bio, 'Proj. Round:', bg=DARK2, font=FONT_SMALL).grid(row=3, column=0, sticky='e', padx=4)
+        ttk.Combobox(bio, textvariable=rnd_var, values=ROUND_OPTIONS,
+                     width=12, state='readonly').grid(row=3, column=1, sticky='w', padx=4)
 
-        for w in self.container.winfo_children(): w.destroy()
-        tk.Label(self.container, text=f"Scouting {self.raw_inputs['name']}", font=("Arial", 14), bg="#1e1e1e",
-                 fg="white").pack(pady=10)
+        # Dev Trait dropdown
+        dev_var = tk.StringVar(value=edit_data.get('dev_trait', 'Auto'))
+        lbl(bio, 'Dev Trait:', bg=DARK2, font=FONT_SMALL).grid(row=3, column=4, sticky='e', padx=4)
+        ttk.Combobox(bio, textvariable=dev_var, values=DEV_TRAIT_OPTIONS,
+                     width=12, state='readonly').grid(row=3, column=5, sticky='w', padx=4)
 
-        sf = tk.Frame(self.container, bg="#1e1e1e");
-        sf.pack()
-        self.stat_entries = {}
-        # Core
-        tk.Label(sf, text="-- Core Physicals --", bg="#1e1e1e", fg="#ccc").grid(row=0, columnspan=4)
-        r = 1;
-        c = 0
-        for s in ['Speed', 'Acceleration', 'Agility', 'Strength', 'Stamina', 'Awareness']:
-            tk.Label(sf, text=s, bg="#1e1e1e", fg="white").grid(row=r, column=c, sticky="e")
-            e = tk.Entry(sf, width=5);
-            e.insert(0, "80");
-            e.grid(row=r, column=c + 1);
-            self.stat_entries[s] = e
-            c += 2;
-            if c > 2: c = 0; r += 1
+        # CFB Archetype
+        arch_var = tk.StringVar()
+        lbl(bio, 'CFB Archetype:', bg=DARK2, font=FONT_SMALL).grid(row=3, column=2, sticky='e', padx=4)
+        arch_cb = ttk.Combobox(bio, textvariable=arch_var, width=20, state='readonly')
+        arch_cb.grid(row=3, column=3, sticky='w', padx=4)
 
-        # Positional
-        tk.Label(sf, text="-- Position Skills --", bg="#1e1e1e", fg="#00bfff").grid(row=r, columnspan=4, pady=5);
-        r += 1
-        for s in self.engine.pos_config.get(self.raw_inputs['pos'], []):
-            tk.Label(sf, text=s, bg="#1e1e1e", fg="#888").grid(row=r, column=c, sticky="e")
-            e = tk.Entry(sf, width=5);
-            e.insert(0, "75");
-            e.grid(row=r, column=c + 1);
-            self.stat_entries[s] = e
-            c += 2;
-            if c > 2: c = 0; r += 1
+        # ---- Manual Pick Assignment ----
+        lbl(bio, 'Pick # (auto):', bg=DARK2, font=FONT_SMALL).grid(row=4, column=0, sticky='e', padx=4)
+        pick_e = tk.Entry(bio, width=6)
+        pick_e.insert(0, str(edit_data.get('pick_number', '0')))
+        pick_e.grid(row=4, column=1, sticky='w', padx=4, pady=3)
+        inputs['pick_number'] = pick_e
 
-        tk.Button(self.container, text="Generate", command=self.process_player, bg="#28a745", fg="white").pack(pady=20)
-        return None
+        lbl(bio, '(Leave 0 to auto-assign)',
+            bg=DARK2, fg=GREY, font=FONT_TINY).grid(row=4, column=2, columnspan=2, sticky='w', padx=4)
 
-    def show_stats_screen(self):
-        if not self.name_entry.get(): return messagebox.showerror("Error", "Name required")
-        self.scout_data = {
-            'draft_year': self.draft_year_var.get(), 'name': self.name_entry.get(),
-            'school': self.school_entry.get(), 'pos': self.pos_var.get(), 'class': self.class_var.get(),
-            'height': self.height_entry.get() or "6'0", 'weight': self.weight_entry.get() or "200",
-            'jersey': self.jersey_entry.get() or "0", 'race': self.race_var.get(),
-            'proj_round': self.round_var.get(), 'is_long_hair': self.chk_hair.get(),
-            'is_locs': self.chk_locs.get(), 'is_beard': self.chk_beard.get(),
-            'equip': self.equip_entry.get(), 'logo': self.current_logo_path,
-            'portrait': self.current_portrait_path
-        }
-        needed = self.engine.pos_config.get(self.scout_data['pos'], [])
-        self.clear_container()
-        tk.Label(self.container, text=f"Scouting: {self.scout_data['name']}", font=("Arial", 14, "bold"), bg="#1e1e1e",
-                 fg="white").pack(pady=5)
-        sf = tk.Frame(self.container, bg="#1e1e1e");
-        sf.pack(fill="both", expand=True)
-        tk.Label(sf, text="-- Athletic Profile --", bg="#1e1e1e", fg="#ccc").pack(pady=5)
-        bf = tk.Frame(sf, bg="#1e1e1e");
-        bf.pack()
-        self.base_entries = {}
-        for i, s in enumerate(['Speed', 'Acceleration', 'Agility', 'Strength', 'Stamina', 'Awareness', 'Injury']):
-            tk.Label(bf, text=s, bg="#1e1e1e", fg="white").grid(row=i, column=0, sticky="e", padx=10)
-            e = tk.Entry(bf, width=5);
-            e.insert(0, "80");
-            e.grid(row=i, column=1)
-            self.base_entries[s] = e
+        inputs['college_jersey'] = college_jersey_e
 
-        tk.Label(sf, text="-- CFB Ratings --", bg="#1e1e1e", fg="#569cd6").pack(pady=10)
-        skf = tk.Frame(sf, bg="#1e1e1e");
-        skf.pack()
-        self.skill_entries = {}
-        row = 0;
-        col = 0
-        for sn in needed:
-            tk.Label(skf, text=sn, bg="#1e1e1e", fg="#569cd6").grid(row=row, column=col, sticky="e", padx=5, pady=2)
-            e = tk.Entry(skf, width=5);
-            e.insert(0, "75");
-            e.grid(row=row, column=col + 1, padx=5, pady=2)
-            self.skill_entries[sn] = e
-            col += 2
-            if col > 2: col = 0; row += 1
+        # ---- QB-specific fields ---------------------------------------------
+        qb_frame = tk.LabelFrame(self.page, text=' QB Details ',
+                                 bg=DARK2, fg=AMBER, font=FONT_HEAD)
+        hand_var   = tk.StringVar(value=edit_data.get('handedness', 'Right'))
+        motion_var = tk.StringVar(value='Default')
 
-        b = tk.Frame(self.container, bg="#1e1e1e");
-        b.pack(pady=10)
-        tk.Button(b, text="Back", command=self.show_setup_screen).pack(side="left", padx=10)
-        tk.Button(b, text="Generate Prospect", command=self.process_player, bg="#28a745", fg="white").pack(side="left")
+        def build_qb_frame():
+            for w in qb_frame.winfo_children():
+                w.destroy()
+            lbl(qb_frame, 'Handedness:', bg=DARK2, font=FONT_SMALL).grid(
+                row=0, column=0, sticky='e', padx=6, pady=4)
+            ttk.Combobox(qb_frame, textvariable=hand_var,
+                         values=['Right', 'Left'], width=8,
+                         state='readonly').grid(row=0, column=1, sticky='w', padx=4)
+            lbl(qb_frame, 'CFB 26 Motion:', bg=DARK2, font=FONT_SMALL).grid(
+                row=0, column=2, sticky='e', padx=6)
+            ttk.Combobox(qb_frame, textvariable=motion_var,
+                         values=CFB_QB_MOTIONS, width=20,
+                         state='readonly').grid(row=0, column=3, sticky='w', padx=4)
+            lbl(qb_frame,
+                '→ Madden throwing style will be auto-translated on save.',
+                bg=DARK2, fg=GREY, font=FONT_TINY).grid(
+                row=1, column=0, columnspan=4, sticky='w', padx=6, pady=2)
 
-    def process_player(self):
-        try:
-            # Determine which flow we're in (show_stats_screen or show_stats_entry)
-            if hasattr(self, 'scout_data') and self.scout_data:
-                raw = self.scout_data.copy()
-                use_base_entries = hasattr(self, 'base_entries') and self.base_entries
-                entry_dict = self.base_entries if use_base_entries else self.stat_entries
-                skill_dict = self.skill_entries if use_base_entries else self.stat_entries
+        def on_pos_change(*_):
+            p = pos_var.get()
+            archs = CFB_ARCHETYPES.get(p, ['Balanced'])
+            arch_cb['values'] = archs
+            arch_var.set(edit_data.get('cfb_archetype', archs[0])
+                         if is_edit else archs[0])
+            if p == 'QB':
+                qb_frame.pack(fill='x', padx=20, pady=4)
+                build_qb_frame()
             else:
-                raw = self.raw_inputs.copy() if hasattr(self, 'raw_inputs') else {}
-                entry_dict = self.stat_entries if hasattr(self, 'stat_entries') else {}
-                skill_dict = self.stat_entries if hasattr(self, 'stat_entries') else {}
+                qb_frame.pack_forget()
+            _rebuild_attrs()
 
-            # Map core physicals from the appropriate entry dict
-            def safe_get(d, key, default="80"):
-                if key in d:
-                    try:
-                        return d[key].get() or default
-                    except:
-                        return default
-                return default
+        def on_arch_change(*_):
+            _rebuild_attrs()
 
-            raw['speed'] = safe_get(entry_dict, 'Speed', "80")
-            raw['accel'] = safe_get(entry_dict, 'Acceleration', "80")
-            raw['agi'] = safe_get(entry_dict, 'Agility', "80")
-            raw['str'] = safe_get(entry_dict, 'Strength', "70")
-            raw['stam'] = safe_get(entry_dict, 'Stamina', "80")
-            raw['awr'] = safe_get(entry_dict, 'Awareness', "60")
-            raw['inj'] = safe_get(entry_dict, 'Injury', "85")
+        pos_var.trace_add('write', on_pos_change)
+        arch_var.trace_add('write', on_arch_change)
 
-            # Filter positional skills
-            core_keys = {'Speed', 'Acceleration', 'Agility', 'Strength', 'Stamina', 'Awareness', 'Injury'}
-            raw['skills'] = {}
-            for k, v in skill_dict.items():
-                if k not in core_keys:
-                    try:
-                        raw['skills'][k] = v.get()
-                    except:
-                        raw['skills'][k] = "75"
+        # ---- Portrait upload ------------------------------------------------
+        port_frame = tk.Frame(bio_outer, bg=DARK2)
+        port_frame.pack(side='right', padx=10, pady=8, anchor='n')
+        port_lbl = tk.Label(port_frame, text='No Photo', bg='#111',
+                            fg=GREY, width=14, height=7)
+        port_lbl.pack()
+        portrait_path = [edit_data.get('portrait_path', '')]
+        logo_path     = [edit_data.get('logo_path', '')]
 
-            # Run the conversion and save
-            final = self.engine.convert_stats(raw)
-            self.db.save_player(final)
+        def load_portrait_preview(path):
+            if HAS_IMG_LIBS and os.path.exists(path):
+                try:
+                    img = Image.open(path).resize((100, 140))
+                    ph  = ImageTk.PhotoImage(img)
+                    port_lbl.config(image=ph, text='')
+                    port_lbl.image = ph
+                except Exception:
+                    pass
 
-            messagebox.showinfo("Success", f"Drafted {final['name']}\nOVR: {final['ovr']}")
-            self.show_setup_screen()
+        load_portrait_preview(portrait_path[0])
 
-        except Exception as e:
-            traceback.print_exc()  # Useful for debugging in the console
-            messagebox.showerror("Error", f"Failed to generate player: {str(e)}")
+        def upload_portrait():
+            f = filedialog.askopenfilename(
+                filetypes=[('Images', '*.png *.jpg *.jpeg')])
+            if f:
+                ext  = os.path.splitext(f)[1]
+                dest = os.path.join(self.portrait_dir, f'{uuid.uuid4()}{ext}')
+                shutil.copy(f, dest)
+                portrait_path[0] = dest
+                load_portrait_preview(dest)
+
+        btn(port_frame, 'Upload Photo', upload_portrait,
+            bg='#333').pack(pady=4)
+
+        # School logo
+        logo_lbl = tk.Label(port_frame, bg=DARK2, width=6, height=3)
+        logo_lbl.pack(pady=2)
+
+        def _update_logo(path):
+            if HAS_IMG_LIBS and os.path.exists(path):
+                try:
+                    img = Image.open(path).convert('RGBA')
+                    img.thumbnail((60, 60))
+                    ph = ImageTk.PhotoImage(img)
+                    logo_lbl.config(image=ph)
+                    logo_lbl.image = ph
+                    logo_path[0] = path
+                except Exception:
+                    pass
+
+        def _on_school_blur(e):
+            school = inputs.get('school')
+            if school:
+                self.logo_mgr.fetch_logo(school.get(), _update_logo)
+
+        if 'school' in inputs:
+            inputs['school'].bind('<FocusOut>', _on_school_blur)
+
+        # ---- CFB Attribute entry grid ---------------------------------------
+        attr_outer = tk.LabelFrame(self.page, text=' CFB 26 Key Attributes ',
+                                   bg=DARK2, fg=GREEN, font=FONT_HEAD)
+        attr_outer.pack(fill='x', padx=20, pady=6)
+        attr_grid  = tk.Frame(attr_outer, bg=DARK2)
+        attr_grid.pack(padx=10, pady=8)
+
+        attr_entries = {}
+
+        def _rebuild_attrs():
+            for w in attr_grid.winfo_children():
+                w.destroy()
+            attr_entries.clear()
+            pos = pos_var.get()
+            arch = arch_var.get()
+            
+            # Get attributes based on position and archetype
+            pos_dict = CFB_INPUT_ATTRIBUTES.get(pos, {})
+            keys = pos_dict.get(arch, pos_dict.get('Default', []))
+            
+            saved_attrs = {}
+            if is_edit:
+                try:
+                    saved_attrs = json.loads(edit_data.get('raw_cfb_json') or '{}')
+                    saved_attrs = saved_attrs.get('cfb_attrs', {})
+                except Exception:
+                    pass
+
+            for idx, key in enumerate(keys):
+                r, c = divmod(idx, 4)
+                lbl(attr_grid, key+':', bg=DARK2, fg=GREY,
+                    font=FONT_SMALL).grid(row=r, column=c*2, sticky='e', padx=4, pady=2)
+                default_val = str(saved_attrs.get(key, '75'))
+                e = tk.Entry(attr_grid, width=5)
+                e.insert(0, default_val)
+                e.grid(row=r, column=c*2+1, sticky='w', padx=4, pady=2)
+                attr_entries[key] = e
+
+        # ---- Save button ----------------------------------------------------
+        def save():
+            try:
+                pos = pos_var.get()
+                name = inputs['name'].get().strip()
+                if not name:
+                    messagebox.showerror('Error', 'Name is required.', parent=self)
+                    return
+
+                cfb_arch = arch_var.get()
+                cfb_attrs = {}
+                pos_dict = CFB_INPUT_ATTRIBUTES.get(pos, {})
+                keys = pos_dict.get(cfb_arch, pos_dict.get('Default', []))
+                for k in keys:
+                    e = attr_entries.get(k)
+                    if e:
+                        try:
+                            cfb_attrs[k] = int(e.get())
+                        except ValueError:
+                            cfb_attrs[k] = 75
+                    else:
+                        cfb_attrs[k] = 75
+
+                raw = {
+                    'draft_year': int(self.year_var.get()),
+                    'name': name,
+                    'pos': pos,
+                    'cfb_archetype': arch_var.get(),
+                    'school': inputs['school'].get().strip(),
+                    'class': cls_var.get(),
+                    'college_ovr': int(inputs['college_ovr'].get() or 75),
+                    'height': inputs['height'].get() or "6'0",
+                    'weight': inputs['weight'].get() or '210',
+                    'jersey': inputs['jersey'].get() or '0',
+                    'college_jersey': inputs['college_jersey'].get() or '0',
+                    'race': race_var.get(),
+                    'handedness': hand_var.get() if pos == 'QB' else 'Right',
+                    'college_motion': motion_var.get() if pos == 'QB' else '',
+                    'proj_round': rnd_var.get(),
+                    'dev_trait_choice': dev_var.get(),
+                    'pick_number': int(inputs['pick_number'].get() or 0),
+                    'cfb_attrs': cfb_attrs,
+                    'logo_path': logo_path[0],
+                    'portrait_path': portrait_path[0],
+                }
+
+                used = self.db.get_used_picks(raw['draft_year'])
+                if is_edit:
+                    # Remove this player's current pick from "used" so it can be reassigned
+                    if edit_data.get('pick_number'):
+                        used.discard(edit_data['pick_number'])
+
+                result = self.engine.convert_player(raw, used)
+
+                if is_edit:
+                    self.db.update_player(edit_id, result)
+                    messagebox.showinfo('Saved', f'{name} updated!', parent=self)
+                else:
+                    self.db.save_player(result)
+                    messagebox.showinfo('Saved',
+                                        f'{name} added!\n'
+                                        f'Pick #{result["pick_number"]} | '
+                                        f'{result["dev_trait"]} | OVR {result["ovr"]}',
+                                        parent=self)
+                    inputs['name'].delete(0, 'end')
+
+            except Exception as ex:
+                traceback.print_exc()
+                messagebox.showerror('Error', str(ex), parent=self)
+
+        save_row = tk.Frame(self.page, bg=DARK)
+        save_row.pack(pady=12)
+        btn(save_row, '💾  Save Player', save, bg='#28a745', fg='#000000').pack(
+            side='left', padx=10)
+        btn(save_row, '📋  View Roster', self.show_roster, bg='#007acc').pack(
+            side='left', padx=10)
+
+        # Init
+        on_pos_change()
+
+    # =========================================================================
+    # SCREEN: ROSTER BOARD
+    # =========================================================================
+
+    def show_roster(self):
+        self._clear()
+        year = self.year_var.get()
+        self._page_header(f'{year} Draft Board')
+
+        # Year control row
+        ctrl = tk.Frame(self.page, bg=DARK)
+        ctrl.pack(fill='x', padx=20, pady=4)
+        lbl(ctrl, 'Year:', bg=DARK).pack(side='left')
+        yr_e = tk.Entry(ctrl, textvariable=self.year_var, width=7)
+        yr_e.pack(side='left', padx=6)
+        btn(ctrl, 'Load', self.show_roster, bg='#555').pack(side='left', padx=4)
+        btn(ctrl, '+ Add Player', self.show_add_player, bg=GREEN).pack(side='right', padx=4)
+        btn(ctrl, 'Creation Mode', self.show_creation_mode, bg='#007acc').pack(side='right', padx=4)
+        btn(ctrl, 'Dashboard', self.show_dashboard, bg='#555').pack(side='right', padx=4)
+
+        # Treeview
+        cols = ('#', 'Jsy', 'Name', 'Pos', 'School', 'Round', 'Tag', 'Dev', 'OVR', 'Arch')
+        self._roster_tree = ttk.Treeview(self.page, columns=cols,
+                                         show='headings', height=22)
+        widths = [45, 38, 160, 45, 130, 90, 110, 90, 45, 140]
+        for c, w in zip(cols, widths):
+            self._roster_tree.heading(c, text=c,
+                                      command=lambda _c=c: self._sort_roster(_c))
+            self._roster_tree.column(c, width=w, anchor='center' if c != 'Name' else 'w')
+
+        vsb = ttk.Scrollbar(self.page, orient='vertical',
+                            command=self._roster_tree.yview)
+        self._roster_tree.configure(yscroll=vsb.set)
+        self._roster_tree.pack(side='left', fill='both', expand=True, padx=(20, 0))
+        vsb.pack(side='left', fill='y', pady=4)
+
+        # Tag colours
+        self._roster_tree.tag_configure('GEN',     foreground='#FFD700')
+        self._roster_tree.tag_configure('SLEEPER', foreground='#00ff88')
+        self._roster_tree.tag_configure('GEM',     foreground='#a855f7')
+        self._roster_tree.tag_configure('BUST',    foreground='#ff4444')
+        self._roster_tree.tag_configure('STD',     foreground='#000000')
+
+        self._roster_map = {}
+        players = self.db.get_class(year)
+        for p in players:
+            tag_map = {
+                'GENERATIONAL': 'GEN', 'SLEEPER': 'SLEEPER',
+                'GEM': 'GEM', 'BUST': 'BUST',
+            }
+            tag   = tag_map.get(p.get('outcome_tag', ''), 'STD')
+            rnd_label = p.get('proj_round', 'UDFA')
+            iid = self._roster_tree.insert('', 'end', tags=(tag,), values=(
+                p.get('pick_number', '–'),
+                f'#{p.get("jersey")}',
+                p['name'],
+                p['pos'],
+                p.get('school', ''),
+                rnd_label,
+                p.get('outcome_tag', ''),
+                p.get('dev_trait', ''),
+                p.get('ovr', ''),
+                p.get('madden_archetype', ''),
+            ))
+            self._roster_map[iid] = p['id']
+
+        self._roster_tree.bind('<Double-1>',
+                               lambda e: self._roster_edit())
+        # Right-click menu
+        rmenu = tk.Menu(self, tearoff=0)
+        rmenu.add_command(label='Edit',   command=self._roster_edit)
+        rmenu.add_command(label='Delete', command=self._roster_delete)
+        self._roster_tree.bind('<Button-3>',
+                               lambda e: (
+                                   self._roster_tree.selection_set(
+                                       self._roster_tree.identify_row(e.y)),
+                                   rmenu.tk_popup(e.x_root, e.y_root)))
+        self._roster_sort_rev = {}
+
+    def _sort_roster(self, col):
+        data = [(self._roster_tree.set(k, col), k)
+                for k in self._roster_tree.get_children('')]
+        rev = self._roster_sort_rev.get(col, False)
+
+        def key(x):
+            try:
+                return (0, float(x[0]))
+            except (ValueError, TypeError):
+                return (1, str(x[0]).lower())
+
+        data.sort(key=lambda x: key(x), reverse=rev)
+        for i, (_, k) in enumerate(data):
+            self._roster_tree.move(k, '', i)
+        self._roster_sort_rev[col] = not rev
+        self._roster_tree.heading(col, command=lambda _c=col: self._sort_roster(_c))
+
+    def _roster_edit(self):
+        sel = self._roster_tree.selection()
+        if sel:
+            self.show_add_player(edit_id=self._roster_map[sel[0]])
+
+    def _roster_delete(self):
+        sel = self._roster_tree.selection()
+        if sel and messagebox.askyesno('Delete', 'Delete this player?', parent=self):
+            self.db.delete_player(self._roster_map[sel[0]])
+            self._roster_tree.delete(sel[0])
+
+    # =========================================================================
+    # SCREEN: CREATION MODE
+    # =========================================================================
 
     def show_creation_mode(self):
-        self.current_screen_name = "creation"
-        for w in self.container.winfo_children(): w.destroy()
-
-        year = self.draft_year_var.get()
-
-        # --- FULL DATABASE AUDIT: FIX MISSING SKILLS, AGE, & OVR ---
-        audit_players = self.db.get_class(year)
-        updates_count = 0
-
-        print("Checking for players needing Madden conversion...")
-
-        for p in audit_players:
-            # p indices: 0:id, 2:name, 3:pos, 5:class, 6:age, 13:round, 15:dev, 16:ovr, 17:spd, 22:awr, 24:skills_json
-            pid = p[0]
-            current_ovr = p[16]
-            raw_str = p[28]
-
-            # Reconstruct Raw Data
-            if raw_str and len(raw_str) > 5:
-                try:
-                    raw_data = json.loads(raw_str)
-                except:
-                    raw_data = {}
-            else:
-                # Manual Fallback if raw JSON is missing
-                try:
-                    sk = json.loads(p[24])
-                except:
-                    sk ={}
-                    raw_data = {'name': p[2], 'pos': p[3], 'skills': sk}
-
-            # Re-inject DB fields into Raw Data (Crucial for Engine)
-            # This ensures the engine has the jersey number, height, weight, etc.
-            raw_data.update({
-                'draft_year': p[1],
-                'name': p[2],
-                'pos': p[3],
-                'school': p[4],
-                'class': p[5],
-                'height': p[7],
-                'weight': p[8],
-                'jersey': p[9],
-                'race': p[10],
-                'equip': p[12],
-                'proj_round': p[13],
-                'speed': p[17],
-                'accel': p[18],
-                'agi': p[19],
-                'str': p[20],
-                'stam': p[21],
-                'awr': p[22],
-                'inj': p[23],
-                'archetype': p[28] if len(p) > 29 else 'Balanced',
-            })
-
-            # AUTO-CONVERT TRIGGER
-            # If current OVR in DB matcches the raw College OVR in JSON,
-            # it means we haven't run the Madden conversion.
-            college_ovr = int(raw_data.get('ovr', 0))
-            is_elite = college_ovr >=96
-
-            skills_in_db = json.loads(p[24]) if p[24] else {}
-
-            if (current_ovr == college_ovr and college_ovr > 0) or len(skills_in_db) < 3:
-                #print(f"Converting {p[2]} (OVR {college_ovr} -> Madden)...")
-                try:
-                    # Run the full engine
-                    final = self.engine.convert_stats(raw_data, existing_dev=p[15])
-
-                    #Save the new Madden OVR and Stats to DB
-                    self.db.update_player(pid, final)
-                    updates_count += 1
-                except Exception as e:
-                    print(f"Error converting {p[2]}: {e}")
-
-        if updates_count > 0:
-            print(f"Successfully converted {updates_count} players to Madden ratings.")
-            audit_players = self.db.get_class(year)
-
-            # --- UI SETUP ---
-            cols = ("Status", "Rank", "Name", "Pos", "Round", "OVR")
-            tree = ttk.Treeview(self.container, columns=cols, show="headings")
-
-            def sort_col(c, rev):
-                l = [(tree.set(k, c), k) for k in tree.get_children('')]
-
-                def k(x):
-                    try:
-                        return (0, float(x[0]))
-                    except:
-                        return (1, x[0].lower())
-
-                l.sort(key=k, reverse=rev)
-                for i, (v, k) in enumerate(l): tree.move(k, '', i)
-                tree.heading(c, command=lambda: sort_col(c, not rev))
-
-            for c in cols:
-                tree.heading(c, text=c, command=lambda _c=c: sort_col(_c, False))
-                tree.column(c, width=50 if c != "Name" else 150)
-
-            tree.pack(fill="both", expand=True)
-
-            self.checklist_data = {}
-            for i, r in enumerate(audit_players):
-                is_done = r[25] == 1
-                icon = "☑" if is_done else "☐"
-                tag = "done" if is_done else ("top5" if i < 5 else "")
-
-                iid = tree.insert("", "end", values=(icon, i + 1, r[2], r[3], r[13], r[16]), tags=(tag,))
-                self.checklist_data[iid] = {"id": r[0], "created": r[25]}
-
-                display_name = f"⭐ {r[2]}" if is_elite else r[2]
-                iid = tree.insert("", "end", values=(icon, i + 1, display_name, r[3], r[13], r[16]), tags=(tag,))
-
-            tree.tag_configure("top5", foreground="#b8860b", font=("Arial", 10, "bold"))
-            tree.tag_configure("done", foreground="gray")
-
-            def toggle(event):
-                region = tree.identify("region", event.x, event.y)
-                if region != "cell": return
-                item = tree.selection()[0]
-                d = self.checklist_data[item]
-                ns = self.db.toggle_created_status(d['id'], d['created'])
-                self.checklist_data[item]['created'] = ns
-                tree.set(item, "Status", "☑" if ns else "☐")
-                tree.item(item, tags=("done" if ns else ("top5" if int(tree.set(item, "Rank")) <= 5 else ""),))
-
-            tree.bind("<ButtonRelease-1>", toggle)
-        # ------------------------------------------------------
-
         win = tk.Toplevel(self)
-        win.title(f"Madden Creation Station - Class {year}")
-        win.geometry("1400x800")
-        win.configure(bg="#1e1e1e")
+        win.title(f'Creation Mode — {self.year_var.get()} Draft Class')
+        win.geometry('1440x840')
+        win.configure(bg=DARK)
         win.lift()
         win.focus_force()
 
-        paned = tk.PanedWindow(win, orient=tk.HORIZONTAL, bg="#1e1e1e", sashwidth=4, sashrelief="ridge")
-        paned.pack(fill="both", expand=True, padx=5, pady=5)
+        year    = self.year_var.get()
+        players = self.db.get_class(year)
 
-        # --- LEFT PANE ---
-        left_frame = tk.Frame(paned, bg="#2d2d2d", width=450)
-        paned.add(left_frame)
+        paned = tk.PanedWindow(win, orient='horizontal', bg=DARK,
+                               sashwidth=5, sashrelief='ridge')
+        paned.pack(fill='both', expand=True, padx=4, pady=4)
 
-        tk.Label(left_frame, text=f"Draft Class {year}", font=("Arial", 14, "bold"), bg="#2d2d2d", fg="#00bfff").pack(
-            pady=5)
-        tk.Label(left_frame, text="Click Headers to Sort", bg="#2d2d2d", fg="#FFD700", font=("Arial", 9, "bold")).pack(
-            pady=2)
+        # ---- LEFT: checklist ------------------------------------------------
+        left = tk.Frame(paned, bg=DARK2, width=460)
+        paned.add(left, minsize=300)
 
-        # Sorting Function
-        def treeview_sort_column(tv, col, reverse):
-            l = [(tv.set(k, col), k) for k in tv.get_children('')]
+        tk.Label(left, text=f'{year} Draft Class',
+                 font=FONT_HEAD, bg=DARK2, fg=ACCENT).pack(pady=(8, 2))
+        tk.Label(left,
+                 text='Pick #1 → #257 | ☑ = created in Madden | Click status to toggle',
+                 font=FONT_TINY, bg=DARK2, fg=GREY).pack(pady=(0, 4))
 
-            def get_sort_key(val):
-                try:
-                    return (0, float(val))
-                except ValueError:
-                    return (1, str(val).lower())
-
-            l.sort(key=lambda t: get_sort_key(t[0]), reverse=reverse)
-            for index, (val, k) in enumerate(l):
-                tv.move(k, '', index)
-            tv.heading(col, command=lambda: treeview_sort_column(tv, col, not reverse))
-
-        cols = ("Status", "Rank", "Name", "Pos", "Round", "OVR")
-        tree = ttk.Treeview(left_frame, columns=cols, show="headings", selectmode="browse")
-        widths = [30, 40, 140, 50, 80, 40]
+        cols = ('✓', '#', 'Name', 'Pos', 'Round', 'Dev', 'OVR')
+        tree = ttk.Treeview(left, columns=cols, show='headings', selectmode='browse')
+        widths = [28, 40, 150, 45, 90, 80, 45]
         for c, w in zip(cols, widths):
-            tree.column(c, width=w, anchor="center" if c != "Name" else "w")
-            tree.heading(c, text=c, command=lambda _c=c: treeview_sort_column(tree, _c, False))
+            tree.column(c, width=w, anchor='center' if c != 'Name' else 'w')
+            tree.heading(c, text=c,
+                         command=lambda _c=c: _sort(tree, _c, False))
 
-        scrollbar = ttk.Scrollbar(left_frame, orient="vertical", command=tree.yview)
-        tree.configure(yscroll=scrollbar.set)
-        tree.pack(side="left", fill="both", expand=True, padx=(5, 0), pady=5)
-        scrollbar.pack(side="right", fill="y", pady=5)
+        vsb = ttk.Scrollbar(left, orient='vertical', command=tree.yview)
+        tree.configure(yscroll=vsb.set)
+        tree.pack(side='left', fill='both', expand=True, padx=(4, 0), pady=4)
+        vsb.pack(side='right', fill='y', pady=4)
 
-        tree.tag_configure("top5", foreground="#b8860b", font=("Arial", 10, "bold"))
-        tree.tag_configure("done", foreground="#555", font=("Arial", 10, "overstrike"))
-        tree.tag_configure("todo", foreground="black")
+        tree.tag_configure('done',  foreground='#555', font=('Arial', 10, 'overstrike'))
+        tree.tag_configure('gen',   foreground='#FFD700', font=FONT_BODY)
+        tree.tag_configure('bust',  foreground='#ff4444', font=FONT_BODY)
+        tree.tag_configure('sleep', foreground='#00ff88', font=FONT_BODY)
+        tree.tag_configure('gem',   foreground='#a855f7', font=FONT_BODY)
+        tree.tag_configure('std',   foreground='#000000',     font=FONT_BODY)
 
-        # --- RIGHT PANE ---
-        right_frame = tk.Frame(paned, bg="#1e1e1e")
-        paned.add(right_frame)
-        header_frm = tk.Frame(right_frame, bg="#1e1e1e")
-        header_frm.pack(fill="x", padx=20, pady=10)
-        self.det_logo_lbl = tk.Label(header_frm, bg="#1e1e1e");
-        self.det_logo_lbl.pack(side="right")
-        self.det_name_lbl = tk.Label(header_frm, text="Select a Player", font=("Impact", 28), bg="#1e1e1e", fg="white");
-        self.det_name_lbl.pack(side="left", fill="x")
+        checklist_map = {}
 
-        details_wrapper = ScrollableFrame(right_frame, bg="#1e1e1e")
-        details_wrapper.pack(fill="both", expand=True, padx=5)
-        details_container = details_wrapper.scrollable_window
+        def _sort(tv, col, rev):
+            data = [(tv.set(k, col), k) for k in tv.get_children('')]
 
-        def display_player_details(data):
-            for widget in details_container.winfo_children(): widget.destroy()
-            portrait_path = data[27] if len(data) > 27 else ""
-            if portrait_path and os.path.exists(portrait_path):
+            def key(x):
                 try:
-                    img = Image.open(portrait_path).resize((150, 200))
+                    return (0, float(x[0].replace('☑', '').replace('☐', '').strip()))
+                except (ValueError, TypeError):
+                    return (1, str(x[0]).lower())
+
+            data.sort(key=lambda x: key(x), reverse=rev)
+            for i, (_, k) in enumerate(data):
+                tv.move(k, '', i)
+            tv.heading(col, command=lambda: _sort(tv, col, not rev))
+
+        def _load_list():
+            for i in tree.get_children():
+                tree.delete(i)
+            checklist_map.clear()
+            ps = self.db.get_class(year)
+            if not ps:
+                return
+            for p in ps:
+                done  = p.get('is_created', 0) == 1
+                icon  = '☑' if done else '☐'
+                otag  = p.get('outcome_tag', 'Standard')
+                if done:
+                    vis_tag = 'done'
+                elif otag == 'GENERATIONAL':
+                    vis_tag = 'gen'
+                elif otag == 'BUST':
+                    vis_tag = 'bust'
+                elif otag == 'SLEEPER':
+                    vis_tag = 'sleep'
+                elif otag == 'GEM':
+                    vis_tag = 'gem'
+                else:
+                    vis_tag = 'std'
+
+                iid = tree.insert('', 'end', tags=(vis_tag,), values=(
+                    icon,
+                    p.get('pick_number', '–'),
+                    p['name'],
+                    p['pos'],
+                    p.get('proj_round', ''),
+                    p.get('dev_trait', ''),
+                    p.get('ovr', ''),
+                ))
+                checklist_map[iid] = {'id': p['id'], 'created': p.get('is_created', 0)}
+
+            if tree.get_children():
+                first = tree.get_children()[0]
+                tree.selection_set(first)
+                _on_select(None)
+
+        # ---- RIGHT: player detail -------------------------------------------
+        right = tk.Frame(paned, bg=DARK)
+        paned.add(right)
+
+        header_f = tk.Frame(right, bg=DARK)
+        header_f.pack(fill='x', padx=16, pady=8)
+        det_name = tk.Label(header_f, text='Select a Player',
+                            font=FONT_TITLE, bg=DARK, fg=WHITE)
+        det_name.pack(side='left', fill='x')
+        det_logo = tk.Label(header_f, bg=DARK)
+        det_logo.pack(side='right')
+
+        detail_scroll = ScrollableFrame(right, bg=DARK)
+        detail_scroll.pack(fill='both', expand=True, padx=6, pady=4)
+        det = detail_scroll.inner
+
+        def _show_detail(p):
+            for w in det.winfo_children():
+                w.destroy()
+
+            det_name.config(
+                text=f'{p["name"]}  —  Pick #{p.get("pick_number","?")}  |  '
+                     f'{p.get("dev_trait","?")}  |  {p.get("ovr","?")} OVR')
+
+            # Logo
+            lp = p.get('logo_path', '')
+            if lp and os.path.exists(lp) and HAS_IMG_LIBS:
+                try:
+                    img = Image.open(lp).convert('RGBA')
+                    img.thumbnail((60, 60))
                     ph = ImageTk.PhotoImage(img)
-                    port_lbl = tk.Label(details_container, image=ph, bg="#1e1e1e");
-                    port_lbl.image = ph
-                    port_lbl.pack(side="right", anchor="n", padx=20, pady=10)
-                except:
-                    pass
-
-            bio_frame = tk.LabelFrame(details_container, text=" Player Info ", bg="#1e1e1e", fg="#00bfff",
-                                      font=("Arial", 12, "bold"))
-            bio_frame.pack(fill="x", pady=5)
-
-            def mk_field(p, lbl, val, r, c):
-                tk.Label(p, text=lbl, font=("Arial", 10, "bold"), bg="#1e1e1e", fg="#ccc").grid(row=r, column=c,
-                                                                                                sticky="e", padx=5,
-                                                                                                pady=2)
-                tk.Label(p, text=str(val), font=("Arial", 11), bg="#1e1e1e", fg="white").grid(row=r, column=c + 1,
-                                                                                              sticky="w", padx=5,
-                                                                                              pady=2)
-
-            mk_field(bio_frame, "Position:", data[3], 0, 0);
-            mk_field(bio_frame, "Jersey #:", data[9], 0, 2);
-            mk_field(bio_frame, "Age:", data[6], 0, 4)
-            mk_field(bio_frame, "Height:", data[7], 1, 0);
-            mk_field(bio_frame, "Weight:", data[8], 1, 2);
-            mk_field(bio_frame, "Dev Trait:", data[15], 1, 4)
-            mk_field(bio_frame, "School:", data[4], 2, 0);
-            mk_field(bio_frame, "Skin/Race:", data[10], 2, 2);
-            mk_field(bio_frame, "College Yr:", data[5], 2, 4)
-
-            app_frame = tk.LabelFrame(details_container, text=" Visuals ", bg="#1e1e1e", fg="#f0ad4e",
-                                      font=("Arial", 12, "bold"))
-            app_frame.pack(fill="x", pady=5)
-            tk.Label(app_frame, text=f"Appearance Notes: {data[11]}", bg="#1e1e1e", fg="white", wraplength=600,
-                     justify="left").pack(anchor="w", padx=10, pady=2)
-            tk.Label(app_frame, text=f"Equipment Notes: {data[12]}", bg="#1e1e1e", fg="white", wraplength=600,
-                     justify="left").pack(anchor="w", padx=10, pady=2)
-
-            rat_frame = tk.LabelFrame(details_container, text=" Ratings ", bg="#1e1e1e", fg="#4cd137",
-                                      font=("Arial", 12, "bold"))
-            rat_frame.pack(fill="both", expand=True, pady=5)
-            base_stats = {"Speed": data[17], "Acceleration": data[18], "Agility": data[19], "Strength": data[20],
-                          "Stamina": data[21], "Awareness": data[22], "Injury": data[23]}
-            r_row, r_col = 0, 0
-            for k, v in base_stats.items():
-                f = tk.Frame(rat_frame, bg="#333", padx=5, pady=5, borderwidth=1, relief="solid")
-                f.grid(row=r_row, column=r_col, padx=10, pady=10, sticky="ew")
-                tk.Label(f, text=k.upper(), bg="#333", fg="#ccc", font=("Arial", 8)).pack()
-                tk.Label(f, text=str(v), bg="#333", fg="#00ff00", font=("Arial", 16, "bold")).pack()
-                r_col += 1
-                if r_col > 6: r_col = 0; r_row += 1
-
-            skills = json.loads(data[24])
-            tk.Label(rat_frame, text="-- Position Skills --", bg="#1e1e1e", fg="#888").grid(row=r_row + 1, columnspan=8,
-                                                                                            pady=10)
-            s_row = r_row + 2;
-            s_col = 0
-            for k, v in skills.items():
-                lbl = tk.Label(rat_frame, text=f"{k}: {v}", bg="#1e1e1e", fg="white", font=("Arial", 11), borderwidth=1,
-                               relief="flat", padx=5, pady=2)
-                lbl.grid(row=s_row, column=s_col, sticky="w", padx=5, pady=2)
-                s_col += 1
-                if s_col > 3: s_col = 0; s_row += 1
-
-            self.det_name_lbl.config(text=f"{data[2]} ({data[16]} OVR)")
-            if data[26] and os.path.exists(data[26]):
-                try:
-                    img = Image.open(data[26]).resize((100, 100), Image.Resampling.LANCZOS)
-                    ph = ImageTk.PhotoImage(img);
-                    self.det_logo_lbl.config(image=ph);
-                    self.det_logo_lbl.image = ph
-                except:
-                    self.det_logo_lbl.config(image='')
+                    det_logo.config(image=ph)
+                    det_logo.image = ph
+                except Exception:
+                    det_logo.config(image='')
             else:
-                self.det_logo_lbl.config(image='')
+                det_logo.config(image='')
 
-        self.checklist_data = {}
-
-        def on_select(event):
-            sel = tree.selection()
-            if not sel: return
-            item_id = sel[0];
-            db_id = self.checklist_data[item_id]["id"]
-            player_data = self.db.get_player_by_id(db_id)
-            if player_data: display_player_details(player_data)
-
-        def toggle_status(event):
-            region = tree.identify("region", event.x, event.y)
-            if region != "cell" or tree.identify_column(event.x) != "#1": return
-            item = tree.selection()[0];
-            data = self.checklist_data[item]
-            new_status = self.db.toggle_created_status(data["id"], data["created"])
-            self.checklist_data[item]["created"] = new_status
-            is_done = new_status == 1;
-            icon = "☑" if is_done else "☐"
-            try:
-                rank_int = int(tree.set(item, "Rank"))
-            except:
-                rank_int = 999
-            tag = "done" if is_done else ("top5" if rank_int <= 5 else "todo")
-            tree.item(item, values=(icon, *tree.item(item, "values")[1:]), tags=(tag,))
-            on_select(None)
-
-        def load_list():
-            for i in tree.get_children(): tree.delete(i)
-            players = self.db.get_class(year)
-            if not players: return
-            for i, r in enumerate(players):
-                is_done = r[25] == 1;
-                rank = i + 1;
-                icon = "☑" if is_done else "☐"
-                tag = "done" if is_done else ("top5" if rank <= 5 else "todo")
-                iid = tree.insert("", "end", values=(icon, rank, r[2], r[3], r[13], r[16]), tags=(tag,))
-                self.checklist_data[iid] = {"id": r[0], "created": r[25]}
-            if tree.get_children(): tree.selection_set(tree.get_children()[0]); on_select(None)
-
-        tree.bind("<<TreeviewSelect>>", on_select);
-        tree.bind("<ButtonRelease-1>", toggle_status);
-        load_list()
-
-    def show_dashboard_screen(self):
-        self.current_screen_name = "dashboard"
-        self.clear_container()
-        year = self.draft_year_var.get()
-
-        # 1. Fetch Stats
-        stats = self.db.get_dashboard_stats(year)
-
-        # 2. Header
-        h = tk.Frame(self.container, bg="#1e1e1e")
-        h.pack(fill="x", pady=10)
-        tk.Label(h, text=f"{year} Class Dashboard", font=("Impact", 24), bg="#1e1e1e", fg="#ffcc00").pack(side="left",
-                                                                                                          padx=20)
-        tk.Button(h, text="Back to Setup", command=self.show_setup_screen, bg="#333", fg="white").pack(side="right",
-                                                                                                       padx=20)
-
-        # 3. Top Summary Cards (Total & Avg OVR)
-        summary_frame = tk.Frame(self.container, bg="#1e1e1e")
-        summary_frame.pack(fill="x", pady=10, padx=20)
-
-        # Helper to make a "Card"
-        def draw_card(parent, title, value, color):
-            f = tk.Frame(parent, bg=color, padx=2, pady=2)
-            f.pack(side="left", expand=True, fill="both", padx=10)
-            inner = tk.Frame(f, bg="#2d2d2d")
-            inner.pack(fill="both", expand=True)
-            tk.Label(inner, text=title, bg="#2d2d2d", fg="#ccc", font=("Arial", 10)).pack(pady=(10, 0))
-            tk.Label(inner, text=str(value), bg="#2d2d2d", fg="white", font=("Arial", 28, "bold")).pack(pady=(0, 10))
-
-        draw_card(summary_frame, "Total Prospects", stats['total'], "#007acc")
-        draw_card(summary_frame, "Average OVR", stats['avg_ovr'], "#28a745")
-
-        # 4. Detailed Breakdowns (Split Screen)
-        details_frame = tk.Frame(self.container, bg="#1e1e1e")
-        details_frame.pack(fill="both", expand=True, padx=20, pady=10)
-
-        # --- LEFT: Position Counts ---
-        pos_frame = tk.LabelFrame(details_frame, text=" Position Breakdown ", bg="#1e1e1e", fg="#00bfff",
-                                  font=("Arial", 12, "bold"))
-        pos_frame.pack(side="left", fill="both", expand=True, padx=(0, 10))
-
-        # Scrollable canvas for positions if list is long
-        p_canvas = tk.Canvas(pos_frame, bg="#1e1e1e", highlightthickness=0)
-        p_scroll = ttk.Scrollbar(pos_frame, orient="vertical", command=p_canvas.yview)
-        p_inner = tk.Frame(p_canvas, bg="#1e1e1e")
-
-        p_inner.bind("<Configure>", lambda e: p_canvas.configure(scrollregion=p_canvas.bbox("all")))
-        p_canvas.create_window((0, 0), window=p_inner, anchor="nw")
-        p_canvas.configure(yscrollcommand=p_scroll.set)
-
-        p_canvas.pack(side="left", fill="both", expand=True)
-        p_scroll.pack(side="right", fill="y")
-
-        # Create table header
-        tk.Label(p_inner, text="Pos", font=("Arial", 10, "bold"), bg="#1e1e1e", fg="#888", width=10, anchor="w").grid(
-            row=0, column=0, padx=10)
-        tk.Label(p_inner, text="Count", font=("Arial", 10, "bold"), bg="#1e1e1e", fg="#888", width=10, anchor="e").grid(
-            row=0, column=1, padx=10)
-        tk.Frame(p_inner, bg="#444", height=1).grid(row=1, column=0, columnspan=2, sticky="ew", pady=5)
-
-        # Sort positions alphabetically or by count? Let's do Count Descending.
-        sorted_pos = sorted(stats['pos_counts'], key=lambda x: x[1], reverse=True)
-
-        for i, (pos_name, count) in enumerate(sorted_pos):
-            bg_col = "#252525" if i % 2 == 0 else "#1e1e1e"  # Striped rows
-            row_f = tk.Frame(p_inner, bg=bg_col)
-            row_f.grid(row=i + 2, column=0, columnspan=2, sticky="ew")
-            tk.Label(row_f, text=pos_name, bg=bg_col, fg="white", width=10, anchor="w").pack(side="left", padx=10)
-            tk.Label(row_f, text=str(count), bg=bg_col, fg="#00bfff", width=10, anchor="e").pack(side="right", padx=10)
-
-        # --- RIGHT: Demographic Counts ---
-        race_frame = tk.LabelFrame(details_frame, text=" Demographic Breakdown ", bg="#1e1e1e", fg="#f0ad4e",
-                                   font=("Arial", 12, "bold"))
-        race_frame.pack(side="right", fill="both", expand=True, padx=(10, 0))
-
-        # We don't need a scrollbar here usually, lists are short
-        r_inner = tk.Frame(race_frame, bg="#1e1e1e")
-        r_inner.pack(fill="both", expand=True, padx=10, pady=10)
-
-        tk.Label(r_inner, text="Group", font=("Arial", 10, "bold"), bg="#1e1e1e", fg="#888", anchor="w").grid(row=0,
-                                                                                                              column=0,
-                                                                                                              sticky="w")
-        tk.Label(r_inner, text="Count", font=("Arial", 10, "bold"), bg="#1e1e1e", fg="#888", anchor="e").grid(row=0,
-                                                                                                              column=1,
-                                                                                                              sticky="e")
-        tk.Frame(r_inner, bg="#444", height=1).grid(row=1, column=0, columnspan=2, sticky="ew", pady=5)
-
-        # Sort Races by Count
-        sorted_races = sorted(stats['race_counts'], key=lambda x: x[1], reverse=True)
-
-        for i, (race_name, count) in enumerate(sorted_races):
-            # Calculate Percentage
-            pct = (count / stats['total']) * 100 if stats['total'] > 0 else 0
-
-            tk.Label(r_inner, text=race_name, bg="#1e1e1e", fg="white", anchor="w").grid(row=i + 2, column=0,
-                                                                                         sticky="w", pady=2)
-            # Show Count (Percentage)
-            val_text = f"{count} ({pct:.1f}%)"
-            tk.Label(r_inner, text=val_text, bg="#1e1e1e", fg="#f0ad4e", anchor="e").grid(row=i + 2, column=1,
-                                                                                          sticky="e", pady=2)
-
-    def show_roster_screen(self):
-        self.current_screen_name = "roster";
-        self.clear_container()
-        year = self.draft_year_var.get()
-        h = tk.Frame(self.container, bg="#1e1e1e");
-        h.pack(fill="x", pady=10)
-        tk.Label(h, text=f"{year} Draft Board", font=("Arial", 16), bg="#1e1e1e", fg="white").pack(side="left", padx=10)
-        tk.Button(h, text="Back", command=self.show_setup_screen).pack(side="right", padx=10)
-
-        cols = ("Name", "Pos", "Ht", "Wt", "Round", "Tag", "OVR")
-        self.tree = ttk.Treeview(self.container, columns=cols, show="headings", height=15)
-        for c in cols: self.tree.heading(c, text=c); self.tree.column(c, width=70 if c != "Name" else 140)
-        self.tree.pack(fill="both", expand=True)
-
-        self.roster_data = {}
-        for r in self.db.get_class(year):
-            iid = self.tree.insert("", "end", values=(r[2], r[3], r[7], r[8], r[13], r[14], r[16]))
-            self.roster_data[iid] = r
-
-        self.tree.bind("<Double-1>", lambda e: self.edit_selected_player())
-        menu = tk.Menu(self, tearoff=0);
-        menu.add_command(label="Edit", command=self.edit_selected_player);
-        menu.add_command(label="Delete", command=self.delete_selected_player)
-        self.tree.bind("<Button-3>", lambda e: (self.tree.selection_set(self.tree.identify_row(e.y)),
-                                                menu.tk_popup(e.x_root, e.y_root)))
-
-    def delete_selected_player(self):
-        if hasattr(self, 'tree') and self.tree.selection():
-            item = self.tree.selection()[0];
-            pid = self.roster_data[item][0]
-            if messagebox.askyesno("Delete", "Delete player?"): self.db.delete_player(pid); self.tree.delete(item)
-
-    def edit_selected_player(self):
-        if hasattr(self, 'tree') and self.tree.selection(): self.open_edit_window(
-            self.roster_data[self.tree.selection()[0]][0])
-
-    def open_edit_window(self, pid):
-        data = self.db.get_player_by_id(pid)
-        win = tk.Toplevel(self)
-        win.title(f"Edit {data[2]}")
-        win.geometry("750x600")
-        win.configure(bg="#2d2d2d")
-
-        scroll_wrapper = ScrollableFrame(win, bg="#2d2d2d")
-        scroll_wrapper.pack(fill="both", expand=True)
-        content = scroll_wrapper.scrollable_window
-        content.configure(bg="#2d2d2d")
-
-        # --- Image Column ---
-        img_col = tk.Frame(content, bg="#2d2d2d")
-        img_col.grid(row=0, column=4, rowspan=10, padx=20, sticky="n")
-
-        if data[26] and HAS_IMG_LIBS and os.path.exists(data[26]):
-            try:
-                img = Image.open(data[26]).resize((80, 80))
-                ph = ImageTk.PhotoImage(img)
-                lb = tk.Label(img_col, image=ph, bg="#2d2d2d");
-                lb.image = ph
-                lb.pack(pady=5)
-            except:
-                pass
-
-        curr_port_path = data[27] if len(data) > 27 else ""
-        port_lbl = tk.Label(img_col, text="No Photo", bg="#000", fg="#555", width=20, height=10)
-        port_lbl.pack(pady=10)
-
-        if curr_port_path and os.path.exists(curr_port_path):
-            try:
-                img = Image.open(curr_port_path).resize((150, 150))
-                ph = ImageTk.PhotoImage(img)
-                port_lbl.config(image=ph, text="");
-                port_lbl.image = ph
-            except:
-                pass
-
-        new_portrait_var = tk.StringVar(value=curr_port_path)
-
-        def change_pic():
-            f = filedialog.askopenfilename(filetypes=[("Images", "*.png;*.jpg")])
-            if f:
+            # Portrait
+            pp = p.get('portrait_path', '')
+            if pp and os.path.exists(pp) and HAS_IMG_LIBS:
                 try:
-                    ext = os.path.splitext(f)[1]
-                    unique_name = f"{uuid.uuid4()}{ext}"
-                    local_path = os.path.join(self.portrait_dir, unique_name)
-                    shutil.copy(f, local_path)
-                    new_portrait_var.set(local_path)
-                    img = Image.open(local_path).resize((150, 150))
-                    ph = ImageTk.PhotoImage(img)
-                    port_lbl.config(image=ph, text="");
-                    port_lbl.image = ph
-                except:
+                    img = Image.open(pp).resize((130, 180))
+                    ph  = ImageTk.PhotoImage(img)
+                    tk.Label(det, image=ph, bg=DARK).pack(side='right',
+                                                          anchor='n', padx=16, pady=8)
+                    det.image = ph  # keep ref
+                except Exception:
                     pass
 
-        tk.Button(img_col, text="Change Photo", command=change_pic).pack()
+            # Bio section
+            bio_f = tk.LabelFrame(det, text=' Bio ', bg=DARK, fg=ACCENT, font=FONT_HEAD)
+            bio_f.pack(fill='x', pady=4)
 
-        # --- Input Fields ---
-        inputs = {}
+            def mf(parent, lbl_txt, val, r, c):
+                tk.Label(parent, text=lbl_txt, font=FONT_SMALL, bg=DARK,
+                         fg=GREY).grid(row=r, column=c*2, sticky='e', padx=5, pady=2)
+                tk.Label(parent, text=str(val), font=FONT_BODY, bg=DARK,
+                         fg=WHITE).grid(row=r, column=c*2+1, sticky='w', padx=5, pady=2)
 
-        def add(lbl, val, r, c=0):
-            tk.Label(content, text=lbl, bg="#2d2d2d", fg="white").grid(row=r, column=c, sticky="e", padx=5)
-            e = tk.Entry(content, width=12)
-            e.insert(0, str(val))
-            e.grid(row=r, column=c + 1, padx=5)
-            inputs[lbl] = e
+            mf(bio_f, 'Position:', p['pos'],                 0, 0)
+            mf(bio_f, 'School:',   p.get('school',''),       0, 1)
+            mf(bio_f, 'Class:',    p.get('class_year',''),   0, 2)
+            mf(bio_f, 'Height:',   p.get('height',''),       1, 0)
+            mf(bio_f, 'Weight:',   p.get('weight',''),       1, 1)
+            mf(bio_f, 'Age:',      p.get('age',''),          1, 2)
+            mf(bio_f, 'Jersey:', f'#{p.get("jersey", 0)}', 2, 0)
+            mf(bio_f, 'College #:', f'#{p.get("college_jersey", 0)}', 2, 1)
+            mf(bio_f, 'Race:', p.get('race', ''), 2, 2)
+            mf(bio_f, 'Round:',    p.get('proj_round',''),   3, 2)
+            mf(bio_f, 'CFB Arch:', p.get('cfb_archetype',''),3, 0)
+            mf(bio_f, 'M26 Arch:', p.get('madden_archetype',''), 3, 1)
+            mf(bio_f, 'Outcome:',  p.get('outcome_tag',''),  4, 2)
 
-        tk.Label(content, text="-- Bio --", bg="#2d2d2d", fg="#00bfff").grid(row=0, columnspan=4)
-        add("Name", data[2], 1, 0);
-        add("School", data[4], 1, 2)
-        add("Height", data[7], 2, 0);
-        add("Weight", data[8], 2, 2)
-        add("Jersey", data[9], 3, 0)
+            if p['pos'] == 'QB':
+                mf(bio_f, 'Throws:',   p.get('handedness','Right'),    4, 0)
+                mf(bio_f, 'Style:',    p.get('throwing_style',''),     4, 1)
 
-        tk.Label(content, text="Race:", bg="#2d2d2d", fg="white").grid(row=3, column=2, sticky="e", padx=5)
-        race_cb = ttk.Combobox(content,
-                               values=["Dark African American", "Light African American", "Medium African American",
-                                       "White", "Pacific Asian Islander", "Asian", "Indian", "Spanish"], width=15)
-        race_cb.set(data[10])
-        race_cb.grid(row=3, column=3, padx=5)
+            # Attributes section
+            attrs_f = tk.LabelFrame(det, text=' Madden 26 Attributes ',
+                                    bg=DARK, fg=GREEN, font=FONT_HEAD)
+            attrs_f.pack(fill='x', pady=4)
 
-        tk.Label(content, text="Dev Trait:", bg="#2d2d2d", fg="white").grid(row=3, column=6, sticky="e", padx=5)
-        dev_cb = ttk.Combobox(content, values=["Normal", "Star", "Superstar", "X-Factor"])
-        dev_cb.set(data[15])
-        dev_cb.grid(row=3, column=7, sticky="w", padx=5)
-
-        tk.Label(content, text="App:", bg="#2d2d2d", fg="#ccc").grid(row=4, column=0, sticky="e")
-        app_e = tk.Entry(content, width=40);
-        app_e.insert(0, data[11]);
-        app_e.grid(row=4, column=1, columnspan=3)
-
-        tk.Label(content, text="Equip:", bg="#2d2d2d", fg="#ccc").grid(row=5, column=0, sticky="e")
-        eq_e = tk.Entry(content, width=40);
-        eq_e.insert(0, data[12]);
-        eq_e.grid(row=5, column=1, columnspan=3)
-
-        tk.Label(content, text="-- Attributes --", bg="#2d2d2d", fg="#00bfff").grid(row=6, columnspan=4, pady=5)
-        add("Speed", data[17], 7, 0);
-        add("Accel", data[18], 7, 2)
-        add("Agility", data[19], 8, 0);
-        add("Strength", data[20], 8, 2)
-        add("Stamina", data[21], 9, 0);
-        add("Awareness", data[22], 9, 2)
-        add("Injury", data[23], 10, 0)
-
-        try:
-            skills = json.loads(data[24])
-        except:
-            skills = {}
-        s_inputs = {}
-        r = 11
-        for k, v in skills.items():
-            tk.Label(content, text=k, bg="#2d2d2d", fg="#888").grid(row=r, column=0, sticky="e")
-            e = tk.Entry(content, width=5);
-            e.insert(0, str(v));
-            e.grid(row=r, column=1, sticky="w")
-            s_inputs[k] = e
-            r += 1
-
-        # --- SAVE FUNCTIONS ---
-
-        def save():
-            """Manual Save: Trusts your inputs, but calculates strict OVR based on them."""
             try:
-                # 1. Gather stats
-                upd_s = {k: int(v.get()) for k, v in s_inputs.items()}
-                spd = int(inputs['Speed'].get())
-                awr = int(inputs['Awareness'].get())
-                trait = dev_cb.get()  # Get the NEW trait
+                attrs = json.loads(p.get('attrs_json', '{}'))
+            except Exception:
+                attrs = {}
 
-                # 2. Calculate Strict OVR using the engine (keeps it consistent)
-                ovr = self.engine.calculate_ovr_from_stats(spd, awr, upd_s, trait)
+            athletic = ['Speed','Acceleration','Agility','Strength',
+                        'Jumping','Stamina','Injury','Awareness']
+            r_a = 0
+            for i, k in enumerate(athletic):
+                if k in attrs:
+                    col = i % 4
+                    row = i // 4
+                    f   = tk.Frame(attrs_f, bg='#2a2a2a', padx=4, pady=4,
+                                   relief='solid', borderwidth=1)
+                    f.grid(row=row, column=col, padx=8, pady=6, sticky='ew')
+                    tk.Label(f, text=k.upper(), bg='#2a2a2a', fg=GREY,
+                             font=FONT_TINY).pack()
+                    v   = attrs[k]
+                    col_v = '#00ff00' if v >= 90 else ('#ffff00' if v >= 80 else WHITE)
+                    tk.Label(f, text=str(v), bg='#2a2a2a', fg=col_v,
+                             font=('Arial', 16, 'bold')).pack()
+                    r_a = max(r_a, row + 1)
 
-                # 3. Update DB
-                upd = {
-                    'name': inputs['Name'].get(), 'school': inputs['School'].get(),
-                    'height': inputs['Height'].get(), 'weight': int(inputs['Weight'].get()),
-                    'jersey_num': int(inputs['Jersey'].get()), 'race': race_cb.get(),
-                    'app_notes': app_e.get(), 'equip_notes': eq_e.get(),
-                    'ovr': ovr,
-                    'speed': spd, 'accel': int(inputs['Accel'].get()), 'agi': int(inputs['Agility'].get()),
-                    'str': int(inputs['Strength'].get()), 'stam': int(inputs['Stamina'].get()),
-                    'awr': awr, 'inj': int(inputs['Injury'].get()),
-                    'skills': upd_s, 'logo': data[26], 'portrait': new_portrait_var.get(),
-                    'dev_trait': trait  # Save the selected trait
-                }
-                self.db.update_player(pid, upd)
-                messagebox.showinfo("Success", "Updated!", parent=win)
-                win.destroy()
-                self.show_roster_screen()
-            except Exception as e:
-                messagebox.showerror("Error", f"Check stats: {e}", parent=win)
+            tk.Label(attrs_f, text='— Positional Skills —',
+                     bg=DARK, fg=GREY).grid(row=r_a, column=0, columnspan=4, pady=6)
 
-        def save_and_recalc():
-            """Recalculate: Uses Raw data + New Dev Trait to regenerate stats."""
+            pos_attrs = {k: v for k, v in attrs.items() if k not in athletic}
+            s_r = r_a + 1
+            for i, (k, v) in enumerate(pos_attrs.items()):
+                col = i % 4
+                row = s_r + i // 4
+                col_v = '#00ff00' if v >= 90 else ('#ffff00' if v >= 80 else WHITE)
+                tk.Label(attrs_f, text=f'{k}: ',
+                         font=FONT_SMALL, bg=DARK, fg=GREY).grid(
+                    row=row, column=col*2 if col < 2 else col*2,
+                    sticky='e', padx=4, pady=1)
+                tk.Label(attrs_f, text=str(v),
+                         font=FONT_SMALL, bg=DARK, fg=col_v).grid(
+                    row=row, column=col*2+1 if col < 2 else col*2+1,
+                    sticky='w', padx=4, pady=1)
+
+            # Equipment section
+            equip_f = tk.LabelFrame(det, text=' Equipment & Style ',
+                                    bg=DARK, fg=AMBER, font=FONT_HEAD)
+            equip_f.pack(fill='x', pady=4)
+
+            # Abbreviated Attribute Block (SPD, ACC, AGI, COD, ...)
+            abbrev_f = tk.LabelFrame(det, text=' Madden 26 Attribute Codes (abbrev.) ',
+                                     bg=DARK, fg='#00ffcc', font=FONT_HEAD)
+            abbrev_f.pack(fill='x', pady=4)
             try:
-                # 1. Load Raw Data safely
-                raw_input_str = data[28] if len(data) > 28 else "{}"
-                try:
-                    new_raw = json.loads(raw_input_str)
-                except:
-                    new_raw = {}
+                abbrev_attrs = json.loads(p.get('abbrev_attrs_json', '{}'))
+            except Exception:
+                abbrev_attrs = {}
 
-                # 2. DATA REPAIR: If raw data is empty (CSV Import), fill holes using DB values
-                # This prevents the 'KeyError: proj_round' crash
-                if not new_raw or 'proj_round' not in new_raw:
-                    new_raw['draft_year'] = data[1]
-                    new_raw['pos'] = data[3]
-                    new_raw['class'] = data[5]
-                    new_raw['height'] = data[7]
-                    new_raw['weight'] = data[8]
-                    new_raw['jersey'] = data[9]
-                    new_raw['race'] = data[10]
-                    new_raw['proj_round'] = data[13]
-                    new_raw['equip'] = data[12]
-                    new_raw['logo'] = data[26]
-                    new_raw['portrait'] = data[27]
-                    new_raw['speed'] = data[17]
-                    new_raw['accel'] = data[18]
-                    new_raw['agi'] = data[19]
-                    new_raw['str'] = data[20]
-                    new_raw['stam'] = data[21]
-                    new_raw['awr'] = data[22]
-                    new_raw['inj'] = data[23]
-                    new_raw['skills'] = skills
+            abbrev_order = [
+                'OVR', 'SPD', 'ACC', 'AGI', 'COD', 'STR', 'AWR',
+                'CAR', 'BCV', 'BTK', 'TRK', 'SFA', 'SPM', 'JKM',
+                'CTH', 'CIT', 'SPC', 'SRR', 'MRR', 'DRR', 'RLS', 'JMP',
+                'THP', 'SAC', 'MAC', 'DAC', 'RUN', 'TUP', 'BSK', 'PAC',
+                'PBK', 'PBP', 'PBF', 'RBK', 'RBP', 'RBF', 'LBK', 'IBL',
+                'PRC', 'TAK', 'POW', 'BSH', 'FMV', 'PMV', 'PUR',
+                'MCV', 'ZCV', 'PRS', 'RET', 'KPW', 'KAC',
+                'STA', 'TGH', 'INJ', 'LS',
+            ]
+            COLS_PER_ROW = 9
+            for i, abbr in enumerate(abbrev_order):
+                val = abbrev_attrs.get(abbr)
+                if val is None:
+                    continue
+                r = i // COLS_PER_ROW
+                c = i % COLS_PER_ROW
+                cell = tk.Frame(abbrev_f, bg='#1a2a2a', padx=3, pady=3,
+                                relief='solid', borderwidth=1)
+                cell.grid(row=r, column=c, padx=4, pady=4, sticky='ew')
+                tk.Label(cell, text=abbr, bg='#1a2a2a', fg='#00ffcc',
+                         font=FONT_TINY).pack()
+                col_v = ('#00ff00' if val >= 90
+                         else ('#ffff00' if val >= 80
+                               else ('#ffffff' if val >= 70 else '#888888')))
+                tk.Label(cell, text=str(val), bg='#1a2a2a', fg=col_v,
+                         font=('Arial', 13, 'bold')).pack()
 
-                # 3. Apply User Edits (Name/School from text box)
-                new_raw['name'] = inputs['Name'].get()
-                new_raw['school'] = inputs['School'].get()
+            try:
+                equip = json.loads(p.get('equipment_json', '{}'))
+            except Exception:
+                equip = {}
 
-                # 4. Run Engine (With selected Dev Trait)
-                final = self.engine.convert_stats(new_raw, existing_dev=dev_cb.get())
+            equip_labels = {
+                'helmet':    'Helmet',    'facemask':  'Facemask',
+                'visor':     'Visor',     'gloves':    'Gloves',
+                'shoe_brand':'Shoes',     'shoe_cut':  'Shoe Cut',
+                'towel':     'Towel',     'sleeves':   'Sleeves',
+                'spat':      'Spat/Tape', 'wristband': 'Wristband',
+            }
+            for i, (key, label) in enumerate(equip_labels.items()):
+                val = equip.get(key, '—')
+                r   = i // 2
+                c   = i % 2
+                tk.Label(equip_f, text=f'{label}:', font=FONT_SMALL,
+                         bg=DARK, fg=GREY).grid(row=r, column=c*2,
+                                                sticky='e', padx=6, pady=2)
+                tk.Label(equip_f, text=str(val), font=FONT_SMALL,
+                         bg=DARK, fg=WHITE).grid(row=r, column=c*2+1,
+                                                 sticky='w', padx=6, pady=2)
 
-                self.db.update_player(pid, final)
-                messagebox.showinfo("Success", f"Recalculated!\nOVR: {final['ovr']}\nTrait: {final['dev_trait']}",
-                                    parent=win)
-                win.destroy();
-                self.show_roster_screen()
-            except Exception as e:
-                import traceback
-                traceback.print_exc()
-                messagebox.showerror("Error", f"Recalc failed: {e}", parent=win)
+        def _on_select(event):
+            sel = tree.selection()
+            if not sel:
+                return
+            iid     = sel[0]
+            db_id   = checklist_map[iid]['id']
+            player  = self.db.get_player(db_id)
+            if player:
+                _show_detail(player)
 
-        tk.Button(content, text="Save Changes (Manual)", command=save, bg="#007acc", fg="white").grid(row=r + 1,
-                                                                                                      columnspan=4,
-                                                                                                      pady=10)
-        tk.Button(content, text="Save & Recalculate (Apply Pro Logic)", command=save_and_recalc, bg="#28a745",
-                  fg="white").grid(row=r + 2, columnspan=4, pady=5)
+        def _toggle(event):
+            region = tree.identify('region', event.x, event.y)
+            col    = tree.identify_column(event.x)
+            if region != 'cell' or col != '#1':
+                return
+            sel = tree.selection()
+            if not sel:
+                return
+            iid  = sel[0]
+            d    = checklist_map[iid]
+            new  = self.db.toggle_created(d['id'], d['created'])
+            checklist_map[iid]['created'] = new
+            icon = '☑' if new else '☐'
+            vals = list(tree.item(iid, 'values'))
+            vals[0] = icon
+            otag = self.db.get_player(d['id']).get('outcome_tag', 'Standard')
+            if new:
+                vis = 'done'
+            elif otag == 'GENERATIONAL':
+                vis = 'gen'
+            elif otag == 'BUST':
+                vis = 'bust'
+            elif otag == 'SLEEPER':
+                vis = 'sleep'
+            elif otag == 'GEM':
+                vis = 'gem'
+            else:
+                vis = 'std'
+            tree.item(iid, values=vals, tags=(vis,))
 
-    def clear_container(self):
-        for w in self.container.winfo_children(): w.destroy()
+        tree.bind('<<TreeviewSelect>>', _on_select)
+        tree.bind('<ButtonRelease-1>', _toggle)
+        _load_list()
+
+    # =========================================================================
+    # SCREEN: DASHBOARD
+    # =========================================================================
+
+    def show_dashboard(self):
+        self._clear()
+        year  = self.year_var.get()
+        stats = self.db.get_stats(year)
+        self._page_header(f'{year} Class Dashboard',
+                          f'{stats["total"]} players')
+
+        # Summary cards
+        card_row = tk.Frame(self.page, bg=DARK)
+        card_row.pack(fill='x', padx=20, pady=10)
+
+        def card(parent, title, value, color):
+            outer = tk.Frame(parent, bg=color, padx=2, pady=2)
+            outer.pack(side='left', expand=True, fill='both', padx=8)
+            inner = tk.Frame(outer, bg=DARK2)
+            inner.pack(fill='both', expand=True)
+            lbl(inner, title,       bg=DARK2, fg=GREY, font=FONT_SMALL).pack(pady=(8, 0))
+            lbl(inner, str(value),  bg=DARK2, fg=WHITE,
+                font=('Arial', 26, 'bold')).pack(pady=(0, 8))
+
+        card(card_row, 'Total Players',  stats['total'],   '#007acc')
+        card(card_row, 'Average OVR',    stats['avg_ovr'], '#28a745')
+        card(card_row, 'Draft Year',     year,             '#555')
+
+        split = tk.Frame(self.page, bg=DARK)
+        split.pack(fill='both', expand=True, padx=20, pady=10)
+
+        # Position breakdown
+        pos_f = tk.LabelFrame(split, text=' Position Breakdown ',
+                              bg=DARK, fg=ACCENT, font=FONT_HEAD)
+        pos_f.pack(side='left', fill='both', expand=True, padx=(0, 8))
+
+        sorted_pos = sorted(stats.get('pos_counts', []),
+                            key=lambda x: x[1], reverse=True)
+        for i, (p, cnt) in enumerate(sorted_pos):
+            bg = '#252525' if i % 2 == 0 else DARK
+            rf = tk.Frame(pos_f, bg=bg)
+            rf.pack(fill='x')
+            lbl(rf, p,       bg=bg, fg=WHITE, font=FONT_BODY).pack(
+                side='left',  padx=12, pady=2)
+            lbl(rf, str(cnt),bg=bg, fg=ACCENT, font=FONT_BODY).pack(
+                side='right', padx=12, pady=2)
+
+        # Dev trait breakdown
+        dev_f = tk.LabelFrame(split, text=' Dev Trait Breakdown ',
+                              bg=DARK, fg=AMBER, font=FONT_HEAD)
+        dev_f.pack(side='right', fill='both', expand=True, padx=(8, 0))
+
+        dev_colors = {
+            'X-Factor': '#FFD700', 'Superstar': '#a855f7',
+            'Star': '#00bfff',     'Normal': WHITE,
+        }
+        for dev, cnt in stats.get('dev_counts', []):
+            rf = tk.Frame(dev_f, bg=DARK2)
+            rf.pack(fill='x', pady=1)
+            color = dev_colors.get(dev, WHITE)
+            lbl(rf, dev,      bg=DARK2, fg=color,  font=FONT_BODY).pack(
+                side='left',  padx=12, pady=3)
+            lbl(rf, str(cnt), bg=DARK2, fg=WHITE,  font=FONT_BODY).pack(
+                side='right', padx=12, pady=3)
 
 
-if __name__ == "__main__":
-    app = MaddenScoutApp()
+# =============================================================================
+# ENTRY POINT
+# =============================================================================
+
+if __name__ == '__main__':
+    app = App()
     app.mainloop()
