@@ -36,12 +36,14 @@ CFB_INPUT_ATTRIBUTES = {
                           'Strength', 'Speed', 'Acceleration', 'Stamina', 'Injury'],
         'Dual Threat': ['Short Acc', 'Med Acc', 'Deep Acc', 'Throw on Run', 'Throw Under Pressure', 'Throw Power',
                         'Jumping', 'Stiff Arm', 'Trucking', 'Strength', 'Awareness', 'Play Action', 'Carrying',
-                        'BC Vison', 'Agility', 'Break Sack', 'Change of Direction', 'Juke Move', 'Break Tackle',
+                        'BC Vision', 'Agility', 'Break Sack', 'Change of Direction', 'Juke Move', 'Break Tackle',
                         'Spin Move', 'Speed', 'Acceleration', 'Stamina', 'Injury'],
-        'Pure Runner': ['Speed', 'Acceleration', 'Agility', 'Change of Direction', 'Break Tackle',
-                        'Juke Move', 'Spin Move', 'Carrying', 'Throw Power', 'Short Acc'],
+        'Pure Runner': ['Short Acc', 'Med Acc', 'Deep Acc', 'Throw on Run', 'Throw Under Pressure', 'Trucking',
+                        'Throw Power', 'Strength', 'Stiff Arm', 'Jumping', 'Awareness', 'Carrying', 'BC Vision',
+                        'Agility', 'Change of Direction', 'Juke Move', 'Break Tackle', 'Break Sack', 'Spin Move',
+                        'Speed', 'Acceleration', 'Stamina', 'Injury', 'Toughness'],
         'Backfield Creator': ['Short Acc', 'Med Acc', 'Deep Acc', 'Throw on Run', 'Throw Under Pressure', 'Throw Power',
-                              'Strength', 'Jumping', 'Awareness', 'Play Action', 'Carrying', 'Break Sack', 'Agility',
+                              'Strength', 'Jumping', 'Awareness', 'Play Action', 'Carrying', 'BC Vision', 'Break Sack', 'Agility',
                               'Change of Direction', 'Juke Move', 'Spin Move', 'Speed', 'Acceleration', 'Stamina', 'Injury']
     },
     'HB': {
@@ -55,8 +57,10 @@ CFB_INPUT_ATTRIBUTES = {
         'Contact Seeker': ['Speed', 'Acceleration', 'Stamina', 'Kick Return', 'Agility', 'Change of Direction',
                            'Spin Move', 'Juke Move', 'Break Tackle', 'Carrying', 'Catching', 'Trucking', 'Strength', 'Stiff Arm',
                            'Toughness', 'Jumping', 'Injury', 'Short Route', 'Med Route', 'BC Vision', 'Awareness', 'Pass Block'],
-        'Backfield Threat': ['Catching', 'Catch in Traffic', 'Short Route', 'Med Route', 'Speed',
-                             'Acceleration', 'Agility', 'Carrying', 'Pass Block', 'Change of Direction'],
+        'Backfield Threat': ['Speed', 'Acceleration', 'Stamina', 'Kick Return', 'Agility', 'Change of Direction',
+                             'Juke Move', 'Spin Move', 'Break Tackle', 'Carrying', 'Catching', 'Catch in Traffic',
+                             'Spec Catch', 'Strength', 'Injury', 'Jumping', 'Stiff Arm', 'Short Route', 'Med Route', 'Deep Route',
+                             'BC Vision', 'Awareness', 'Pass Block'],
         'North/South Receiver': ['Speed', 'Acceleration', 'Catching', 'Short Route', 'Med Route',
                                 'BC Vision', 'Carrying', 'Agility', 'Change of Direction', 'Awareness'],
         'North/South Blocker': ['Strength', 'Pass Block', 'Run Block', 'Lead Block', 'Carrying',
@@ -78,8 +82,10 @@ CFB_INPUT_ATTRIBUTES = {
         'Default': ['Speed', 'Acceleration', 'Agility', 'Change of Direction', 'Catching', 'Catch in Traffic',
                     'Spec Catch', 'Release', 'Short Route', 'Med Route', 'Deep Route',
                     'Jumping', 'Awareness'],
-        'Route Artist': ['Short Route', 'Med Route', 'Deep Route', 'Release', 'Catching',
-                         'Agility', 'Change of Direction', 'Speed', 'Acceleration', 'Awareness'],
+        'Route Artist': ['Speed', 'Acceleration', 'Stamina', 'Kick Return', 'Catching', 'Catch in Traffic',
+                         'Carrying', 'Spec Catch', 'Release', 'Short Route', 'Med Route', 'Deep Route',
+                         'Agility', 'Change of Direction', 'Juke Move', 'Spin Move', 'Break Tackle',
+                         'Strength', 'Injury', 'Jumping', 'Awareness', 'BC Vision'],
         'Speedster': ['Speed', 'Acceleration', 'Stamina', 'Kick Return', 'Catching', 'Spec Catch', 'Catch in Traffic',
                       'Carrying', 'Short Route', 'Med Route', 'Deep Route', 'Release', 'Agility', 'Change of Direction',
                       'Jumping', 'Juke Move', 'Spin Move', 'Break Tackle', 'Strength', 'Injury', 'Trucking',
@@ -93,7 +99,7 @@ CFB_INPUT_ATTRIBUTES = {
                                  'Short Route', 'Med Route', 'Deep Route', 'Release', 'Agility', 'Break Tackle',
                                  'Juke Move', 'Spin Move', 'Change of Direction', 'Trucking', 'Strength',
                                  'Stiff Arm', 'Jumping', 'Injury', 'BC Vision', 'Awareness', 'Pass Block'],
-        'Gitty Possession': ['Speed', 'Acceleration', 'Kick Return', 'Catching', 'Catch in Traffic',
+        'Gritty Possession': ['Speed', 'Acceleration', 'Kick Return', 'Catching', 'Catch in Traffic',
                              'Spec Catch', 'Carrying', 'Run Block Finesse', 'Short Route', 'Med Route', 'Deep Route',
                              'Release', 'Agility', 'Break Tackle', 'Change of Direction', 'Juke Move', 'Spin Move',
                              'Trucking', 'Strength', 'Stiff Arm', 'Toughness', 'Run Block', 'Jumping', 'Impact Block',
@@ -103,7 +109,7 @@ CFB_INPUT_ATTRIBUTES = {
                                  'Agility', 'Break Tackle', 'Juke Move', 'Spin Move', 'Change of Direction',
                                  'Toughness', 'Strength', 'Injury', 'Trucking', 'Stiff Arm', 'Run Block', 'Awareness', 'BC Vision'],
         'Gadget': ['Speed', 'Acceleration', 'Stamina', 'Kick Return', 'Carrying', 'Catching', 'Catch in Traffic',
-                   'Spec Catch', 'Deep Acc','Short Route', 'Med Route', 'Deep Route', 'Release', 'Agility',
+                   'Spec Catch', 'Deep Acc', 'Short Route', 'Med Route', 'Deep Route', 'Release', 'Agility',
                    'Break Tackle', 'Break Sack', 'Change of Direction', 'Juke Move', 'Spin Move', 'Trucking',
                    'Strength', 'Stiff Arm', 'Jumping', 'Injury', 'BC Vision', 'Awareness', 'Pass Block']
     },
@@ -112,7 +118,7 @@ CFB_INPUT_ATTRIBUTES = {
                     'Run Block', 'Pass Block', 'Short Route', 'Med Route', 'Jumping',
                     'Awareness'],
         'Vertical Threat': ['Short Route', 'Med Route', 'Deep Route', 'Release', 'Catching', 'Spec Catch', 'Carrying',
-                            'Catch in Traffic', 'Run Block', 'Pass Block', 'Awareness', 'BC Vision', 'Lead Block',
+                            'Catch in Traffic', 'Run Block', 'Pass Block', 'Awareness', 'BC Vision',
                             'Injury', 'Strength', 'Toughness', 'Trucking', 'Stiff Arm', 'Break Tackle', 'Impact Block',
                             'Speed', 'Acceleration', 'Change of Direction', 'Agility', 'Stamina'],
         'Pure Blocker': ['Short Route', 'Med Route', 'Deep Route', 'Catching', 'Catch in Traffic', 'Spec Catch',
@@ -135,8 +141,9 @@ CFB_INPUT_ATTRIBUTES = {
         'Agile': ['Run Block', 'Run Block Finesse', 'Run Block Power', 'Pass Block', 'Pass Block Finesse', 'Pass Block Power',
                   'Strength', 'Impact Block', 'Toughness', 'Injury', 'Awareness', 'Lead Block', 'Agility',
                   'Stamina', 'Acceleration', 'Speed'],
-        'Raw Strength': ['Strength', 'Run Block Power', 'Pass Block Power', 'Impact Block', 'Run Block',
-                         'Pass Block', 'Awareness', 'Speed', 'Acceleration', 'Lead Block'],
+        'Raw Strength': ['Run Block', 'Run Block Power', 'Run Block Finesse', 'Pass Block Power', 'Pass Block', 'Pass Block Finesse',
+                         'Strength', 'Impact Block', 'Toughness', 'Injury', 'Awareness', 'Lead Block', 'Agility', 'Change of Direction',
+                         'Acceleration', 'Stamina'],
         'Well Rounded': ['Pass Block', 'Pass Block Power', 'Pass Block Finesse', 'Run Block', 'Run Block Power',
                          'Run Block Finesse', 'Strength', 'Toughness', 'Impact Block', 'Injury', 'Awareness', 'Agility',
                          'Change of Direction', 'Lead Block', 'Stamina', 'Acceleration']
@@ -151,8 +158,9 @@ CFB_INPUT_ATTRIBUTES = {
         'Agile': ['Run Block', 'Run Block Finesse', 'Run Block Power', 'Pass Block', 'Pass Block Finesse', 'Pass Block Power',
                   'Strength', 'Impact Block', 'Toughness', 'Injury', 'Awareness', 'Lead Block', 'Agility',
                   'Stamina', 'Acceleration', 'Speed'],
-        'Raw Strength': ['Strength', 'Run Block Power', 'Pass Block Power', 'Impact Block', 'Run Block',
-                         'Pass Block', 'Awareness', 'Speed', 'Acceleration', 'Lead Block'],
+        'Raw Strength': ['Run Block', 'Run Block Power', 'Run Block Finesse', 'Pass Block Power', 'Pass Block', 'Pass Block Finesse',
+                         'Strength', 'Impact Block', 'Toughness', 'Injury', 'Awareness', 'Lead Block', 'Agility', 'Change of Direction',
+                         'Acceleration', 'Stamina'],
         'Well Rounded': ['Pass Block', 'Pass Block Power', 'Pass Block Finesse', 'Run Block', 'Run Block Power',
                          'Run Block Finesse', 'Strength', 'Toughness', 'Impact Block', 'Injury', 'Awareness', 'Agility',
                          'Change of Direction', 'Lead Block', 'Stamina', 'Acceleration']
@@ -167,9 +175,9 @@ CFB_INPUT_ATTRIBUTES = {
         'Agile': ['Run Block', 'Run Block Finesse', 'Run Block Power', 'Pass Block', 'Pass Block Finesse', 'Pass Block Power',
                   'Strength', 'Impact Block', 'Toughness', 'Injury', 'Awareness', 'Lead Block', 'Agility',
                   'Stamina', 'Acceleration', 'Speed'],
-        'Raw Strength': ['Run Block', 'Run Block Power', 'Run Block Finesse', 'Pass Block', 'Pass Block Power',
-                         'Pass Block Finesse', 'Strength', 'Impact Block', 'Toughness', 'Injury',
-                         'Awareness', 'Lead Block', 'Agility', 'Change of Direction', 'Acceleration', 'Stamina'],
+        'Raw Strength': ['Run Block', 'Run Block Power', 'Run Block Finesse', 'Pass Block Power', 'Pass Block', 'Pass Block Finesse',
+                         'Strength', 'Impact Block', 'Toughness', 'Injury', 'Awareness', 'Lead Block', 'Agility', 'Change of Direction',
+                         'Acceleration', 'Stamina'],
         'Well Rounded': ['Pass Block', 'Pass Block Power', 'Pass Block Finesse', 'Run Block', 'Run Block Power',
                          'Run Block Finesse', 'Strength', 'Toughness', 'Impact Block', 'Injury', 'Awareness', 'Agility',
                          'Change of Direction', 'Lead Block', 'Stamina', 'Acceleration']
@@ -181,7 +189,7 @@ CFB_INPUT_ATTRIBUTES = {
                          'Speed', 'Stamina', 'Block Shedding', 'Tackling', 'Pursuit', 'Agility', 'Awareness', 'Play Rec'],
         'Power Rusher': ['Power Move', 'Change of Direction', 'Strength', 'Hit Power', 'Jumping', 'Speed', 'Acceleration',
                          'Stamina', 'Agility', 'Block Shedding', 'Pursuit', 'Tackling',  'Awareness', 'Play Rec',
-                         'Toughness', 'Injury'],
+                         'Toughness', 'Injury', 'Toughness'],
         'Pure Power': ['Power Move', 'Change of Direction', 'Strength', 'Hit Power', 'Jumping', 'Speed', 'Acceleration',
                        'Stamina', 'Agility', 'Block Shedding', 'Pursuit', 'Tackling', 'Awareness', 'Play Rec', 'Injury'],
         'Edge Setter': ['Power Move', 'Finesse Move', 'Strength', 'Hit Power', 'Toughness', 'Injury', 'Acceleration',
@@ -350,7 +358,7 @@ CFB_ARCHETYPES = {
     'QB':  ['Pocket Passer', 'Dual Threat', 'Pure Runner', 'Backfield Creator'],
     'HB':  ['East/West Playmaker', 'Contact Seeker', 'Backfield Threat', 'North/South Receiver', 'North/South Blocker', 'Elusive Bruiser'],
     'FB':  ['Blocking FB', 'Utility'],
-    'WR':  ['Route Artist', 'Speedster', 'Physical Route Runner', 'Elusive Route Runner', 'Gitty Possession', 'Contested Specialist'],
+    'WR':  ['Route Artist', 'Speedster', 'Physical Route Runner', 'Elusive Route Runner', 'Gritty Possession', 'Contested Specialist', 'Gadget'],
     'TE':  ['Vertical Threat', 'Pure Blocker', 'Pure Possession'],
     'OT':  ['Pass Protector', 'Agile', 'Raw Strength', 'Well Rounded'],
     'G':   ['Pass Protector', 'Agile', 'Raw Strength', 'Well Rounded'],
@@ -377,47 +385,48 @@ CFB_ARCHETYPES['MIKE'] = CFB_ARCHETYPES['MLB']
 # Maps CFB 26 archetype to closest Madden 26 archetype label for creation mode
 CFB_TO_MADDEN_ARCHETYPE = {
     # QB
-    'Pocket Passer':      'Strong Arm',
+    'Pocket Passer':      ['Strong Arm', 'Field General'],
     'Dual Threat':        'Scrambler',
     'Pure Runner':        'Scrambler',
-    'Backfield Creator':  'Improviser',
+    'Backfield Creator':  ['Improviser', 'Field General'],
     # HB
     'East/West Playmaker':       'Elusive Back',
     'Contact Seeker':         'Power Back',
     'Backfield Threat':     'Receiving Back',
     'North/South Receiver': 'Receiving Back',
     'North/South Blocker': 'Receiving Back',
-    'Elusive Bruiser':           'Balanced',
+    'Elusive Bruiser':           ['Power Back', 'Elusive Back'],
     # FB
-    'Blocking':        'Blocking',
+    'Blocking FB':        'Blocking FB',
     'Utility':          'Utility',
     # WR
-    'Route Artist':       'Route Runner',
+    'Route Artist':       ['Playmaker', 'Slot'],
     'Speedster':        'Deep Threat',
-    'Physical WR':        'Physical',
-    'Gadget':               'Slot',
-    'Gitty Possession':         'Possession',
+    'Physical Route Runner':        'Physical',
+    'Elusive Route Runner':        'Slot',
+    'Contested Specialist':       'Physical',
+    'Gadget':               ['Slot', 'Playmaker'],
+    'Gritty Possession':         'Physical',
     # TE
-    'Vertical Threat':       'Receiving',
-    'Pure Blocker':        'Blocking',
+    'Vertical Threat':       'Vertical Threat',
+    'Pure Blocker':        'Blocking TE',
     'Pure Possession':          'Possession',
     # OL
     'Pass Protector':     'Pass Protector',
     'Raw Strength':        'Power',
-    'Well Rounded':        'Balanced',
+    'Well Rounded':        ['Agile', 'Power', 'Pass Protector'],
     'Agile':         'Agile',
     # DE
     'Speed Rusher':       'Speed Rusher',
     'Power Rusher':       'Power Rusher',
     'Edge Setter':        'Run Stopper',
-    'Hybrid DE':          'Hybrid',
+    'Pure Power':          ['Power Rusher', 'Speed Rusher'],
     # DT
-    'Gap Specialist':             'Run Stuffer',
-    '3-Tech':             'Pass Rusher',
-    'Run Stuffer':        'Run Stuffer',
-    'Pass Rusher':        'Pass Rusher',
+    'Gap Specialist':      ['Nose Tackle'],
+    'Speed Rusher':        'Speed Rusher',
+    'Power Rusher':        'Pass Rusher',
+    'Pure Power':          'Power Rusher',
     # LB
-    'Pass Rusher OLB':    'Pass Rusher',
     'Thumper':    'Run Stopper',
     'Lurker':       'Coverage',
     'Signal Caller':      'Field General',
@@ -863,6 +872,47 @@ class RookieEngine:
     ELITE_SPEED_FLOOR   = 0.97   # if college speed ≥ 95, use this as minimum retention
     SKILL_ELITE_BOOST   = 0.06   # extra retention for elite (96+) positional skills
 
+    def __init__(self, db=None):
+        self.db = db
+        self.learned_offsets = {}
+        if self.db:
+            self._load_learned_weights()
+
+    def _load_learned_weights(self):
+        if self.db:
+            self.learned_offsets = self.db.get_learned_weights()
+
+    def learn_from_feedback(self, pos, actual_ovr, actual_attrs, player_data):
+        if pos not in self.learned_offsets:
+            self.learned_offsets[pos] = {}
+        
+        predicted_attrs = json.loads(player_data.get('attrs_json', '{}'))
+        player_id = player_data.get('id')
+        
+        for attr, actual_val in actual_attrs.items():
+            pred_val = predicted_attrs.get(attr, 60)
+            
+            # 1. Save to raw history for long-term data collection
+            if self.db:
+                self.db.add_feedback_entry(player_id, pos, attr, pred_val, actual_val)
+            
+            # 2. Update the living offset
+            # We use all history for a more consistent average if available, 
+            # otherwise fall back to moving average
+            if self.db:
+                history = self.db.get_feedback_history(pos, attr)
+                if history:
+                    diffs = [h['actual_val'] - h['predicted_val'] for h in history]
+                    self.learned_offsets[pos][attr] = sum(diffs) / len(diffs)
+                else:
+                    diff = actual_val - pred_val
+                    current_offset = self.learned_offsets[pos].get(attr, 0.0)
+                    self.learned_offsets[pos][attr] = current_offset + (diff * 0.2)
+            else:
+                diff = actual_val - pred_val
+                current_offset = self.learned_offsets[pos].get(attr, 0.0)
+                self.learned_offsets[pos][attr] = current_offset + (diff * 0.2)
+
     def determine_draft_outcome(self, proj_round):
         probs = self.OUTCOME_PROBS.get(proj_round, self.OUTCOME_PROBS['UDFA'])
         outcomes = list(probs.keys())
@@ -888,7 +938,7 @@ class RookieEngine:
         if 'RS' in c: base += 1
         return base
 
-    def apply_pro_tax(self, val, outcome, is_athletic, age, college_ovr):
+    def apply_pro_tax(self, val, outcome, is_athletic, age, college_ovr, attr_name=None, pos=None):
         """Convert a single CFB attribute to its Madden equivalent."""
         try:
             v = float(val)
@@ -920,6 +970,11 @@ class RookieEngine:
         retention += mods.get(outcome, 0.0)
 
         result = v * retention
+        
+        # Apply learned offset if available
+        if pos and attr_name and pos in self.learned_offsets:
+            result += self.learned_offsets[pos].get(attr_name, 0.0)
+
         result += random.randint(-2, 2)
         cap = 99 if outcome == 'GENERATIONAL' else 96
         return max(60, min(int(result), cap))
@@ -942,11 +997,11 @@ class RookieEngine:
 
             if attr in athletic_keys:
                 if raw is not None:
-                    result[attr] = self.apply_pro_tax(raw, outcome, True, age, college_ovr)
+                    result[attr] = self.apply_pro_tax(raw, outcome, True, age, college_ovr, attr, pos)
                 else:
                     # Estimate from nearby athletic attributes
                     base = cfb_inputs.get('Speed', cfb_inputs.get('Acceleration', 75))
-                    result[attr] = self.apply_pro_tax(base * 0.95, outcome, True, age, college_ovr)
+                    result[attr] = self.apply_pro_tax(base * 0.95, outcome, True, age, college_ovr, attr, pos)
 
             elif attr == 'Stamina':
                 result[attr] = random.randint(80, 95)
@@ -956,18 +1011,18 @@ class RookieEngine:
 
             elif attr == 'Awareness':
                 raw_awr = cfb_inputs.get('Awareness', 60)
-                converted = self.apply_pro_tax(raw_awr, outcome, False, age, college_ovr)
+                converted = self.apply_pro_tax(raw_awr, outcome, False, age, college_ovr, attr, pos)
                 # Rookies lose awareness adjusting to NFL system
                 result[attr] = max(55, int(converted * 0.88))
 
             else:
                 # Positional skill — convert from input or generate
                 if raw is not None:
-                    result[attr] = self.apply_pro_tax(raw, outcome, False, age, college_ovr)
+                    result[attr] = self.apply_pro_tax(raw, outcome, False, age, college_ovr, attr, pos)
                 else:
                     # Infer from archetype: primary attrs get higher base
                     base = self._infer_base(attr, cfb_archetype, cfb_inputs, pos)
-                    result[attr] = self.apply_pro_tax(base, outcome, False, age, college_ovr)
+                    result[attr] = self.apply_pro_tax(base, outcome, False, age, college_ovr, attr, pos)
 
         # --- Generate universal extra attributes ---
 
@@ -975,7 +1030,7 @@ class RookieEngine:
         agi = result.get('Agility')
         if agi is None:
             raw_agi = cfb_inputs.get('Agility', cfb_inputs.get('Speed', 75))
-            agi = self.apply_pro_tax(raw_agi, outcome, True, age, college_ovr)
+            agi = self.apply_pro_tax(raw_agi, outcome, True, age, college_ovr, 'Agility', pos)
         result['Change of Direction'] = max(60, min(99, agi + random.randint(-2, 2)))
 
         # Toughness: independent from positional skill, slightly age-boosted
@@ -990,7 +1045,7 @@ class RookieEngine:
             spd = result.get('Speed', 75)
             agi_val = result.get('Agility', 75)
             kr_base = int((spd * 0.6 + agi_val * 0.4))
-            result['Kick Return'] = self.apply_pro_tax(kr_base, outcome, True, age, college_ovr)
+            result['Kick Return'] = self.apply_pro_tax(kr_base, outcome, True, age, college_ovr, 'Kick Return', pos)
 
         return result
 
@@ -1033,46 +1088,62 @@ class RookieEngine:
         penalty        = -6
 
         archetype_primary = {
-            'Pocket Passer':    ['Throw Power', 'Short Acc', 'Med Acc', 'Deep Acc',
-                                 'Throw Under Pressure', 'Play Action'],
-            'Dual Threat':      ['Throw on Run', 'Break Sack', 'Short Acc',
-                                 'Juke Move', 'Carrying'],
-            'Scrambler':        ['Juke Move', 'Spin Move', 'Break Tackle', 'Carrying',
-                                 'BC Vision'],
-            'Improviser':       ['Throw on Run', 'Break Sack', 'Juke Move', 'Spin Move'],
-            'Elusive Back':     ['Elusiveness', 'Juke Move', 'Spin Move', 'BC Vision'],
-            'Power Back':       ['Trucking', 'Break Tackle', 'Stiff Arm', 'Carrying'],
-            'Receiving Back':   ['Catching', 'Catch in Traffic', 'Short Route',
-                                 'Med Route', 'Pass Block'],
-            'Route Runner':     ['Short Route', 'Med Route', 'Deep Route', 'Release'],
+            'Strong Arm':       ['Throw Power', 'Med Acc', 'Deep Acc'],
+            'Field General':    ['Short Acc', 'Med Acc', 'Deep Acc'],
+            'Scrambler':        ['Break Sack', 'Throw on Run', 'Short Acc'],
+            'Improviser':       ['Deep Acc', 'Throw on Run', 'Throw Under Pressure'],
+            'Elusive Back':     ['Elusiveness', 'Juke Move', 'Spin Move'],
+            'Power Back':       ['Trucking', 'Break Tackle', 'Stiff Arm'],
+            'Receiving Back':   ['Catching', 'Release', 'Short Route'],
+            'Utility':          ['Catching', 'Carrying', 'Short Route'],
+            'Blocking FB':      ['Impact Block', 'Lead Block', 'Run Block'],
+            'Playmaker':        ['Short Route', 'Med Route', 'Deep Route', 'Release'],
             'Deep Threat':      ['Deep Route', 'Spec Catch', 'Release'],
             'Physical':         ['Catch in Traffic', 'Spec Catch', 'Short Route'],
             'Slot':             ['Short Route', 'Med Route', 'Agility', 'Release'],
-            'Possession':       ['Catch in Traffic', 'Short Route', 'Spec Catch'],
             'Receiving':        ['Catching', 'Short Route', 'Med Route', 'Release'],
+            'Vertical Threat':  ['Catching', 'Short Route', 'Med Route', 'Release'],
+            'Blocking TE':      ['Run Block', 'Run Block Power', 'Lead Block',
+                                 'Pass Block', 'Impact Block'],
             'Blocking':         ['Run Block', 'Run Block Power', 'Lead Block',
                                  'Pass Block', 'Impact Block'],
-            'Hybrid':           ['Catching', 'Run Block', 'Short Route', 'Lead Block'],
+            'Possession':       ['Catching', 'Run Block', 'Short Route', 'Lead Block'],
             'Pass Protector':   ['Pass Block', 'Pass Block Power', 'Pass Block Finesse'],
-            'Power':            ['Run Block Power', 'Run Block', 'Impact Block'],
-            'Speed Rusher':     ['Finesse Move', 'Pursuit', 'Block Shedding'],
-            'Power Rusher':     ['Power Move', 'Block Shedding', 'Tackling'],
-            'Run Stopper':      ['Tackling', 'Block Shedding', 'Hit Power', 'Pursuit'],
-            'Pass Rusher':      ['Power Move', 'Finesse Move', 'Block Shedding'],
+            'Power':            ['Run Block Power', 'Run Block', 'Pass Block Power'],
+            'Agile':            ['Run Block Finesse', 'Pass Block Finesse', 'Impact Block'],
+            'Nose Tackle':      ['Block Shedding', 'Play Rec', 'Tackling'],
+            'Speed Rusher':     ['Finesse Move', 'Pursuit', 'Play Rec'],
+            'Power Rusher':     ['Power Move', 'Play Rec', 'Tackling'],
+            'Pass Rusher':      ['Power Move', 'Play Rec', 'Tackling'],
+            'Run Stopper':      ['Tackling', 'Block Shedding', 'Pursuit'],
             'Run Stuffer':      ['Tackling', 'Block Shedding', 'Hit Power'],
             'Coverage':         ['Man Coverage', 'Zone Coverage', 'Play Rec', 'Catching'],
-            'Field General':    ['Play Rec', 'Awareness', 'Tackling', 'Zone Coverage'],
-            'Man Cover':        ['Man Coverage', 'Press', 'Catching'],
-            'Zone Cover':       ['Zone Coverage', 'Play Rec', 'Catching'],
-            'Press Coverage':   ['Press', 'Man Coverage', 'Tackling'],
-            'Center Field':     ['Zone Coverage', 'Play Rec', 'Catching', 'Spec Catch'],
-            'Run Support':      ['Tackling', 'Hit Power', 'Block Shedding', 'Pursuit'],
-            'Balanced':         [],
+            'Field General MLB':    ['Play Rec', 'Awareness', 'Tackling', 'Zone Coverage'],
+            'Man To Man':       ['Man Coverage', 'Press', 'Jumping'],
+            'Zone CB':          ['Zone Coverage', 'Play Rec', 'Press'],
+            'Man Cover':        ['Man Coverage', 'Press', 'Jumping'],
+            'Zone Cover':       ['Zone Coverage', 'Play Rec', 'Press'],
+            'Slot CB':          ['Play Rec', 'Man Coverage', 'Tackling'],
+            'Zone Safety':      ['Zone Coverage', 'Play Rec', 'Pursuit'],
+            'Zone':             ['Zone Coverage', 'Play Rec', 'Pursuit'],
+            'Run Support':      ['Tackling', 'Hit Power', 'Pursuit'],
+            'Hybrid':           ['Tackling', 'Zone Coverage', 'Man Coverage', 'Pursuit'],
+            'Power Kicker':     ['Kick Power', 'Kick Accuracy'],
+            'Accuracy Kicker':  ['Kick Accuracy', 'Kick Power'],
+            'Power Punter':     ['Kick Power', 'Kick Accuracy'],
+            'Accuracy Punter':  ['Kick Accuracy', 'Kick Power'],
+            'Accuracy':         ['Kick Accuracy', 'Kick Power'],
         }
 
         # Get Madden archetype for lookup
         madden_arch = CFB_TO_MADDEN_ARCHETYPE.get(cfb_archetype, 'Balanced')
-        primaries   = archetype_primary.get(madden_arch, [])
+        
+        if isinstance(madden_arch, list):
+            primaries = []
+            for arch in madden_arch:
+                primaries.extend(archetype_primary.get(arch, []))
+        else:
+            primaries = archetype_primary.get(madden_arch, [])
 
         if attr in primaries:
             return min(99, avg_skill + primary_boost)
@@ -1131,17 +1202,17 @@ class RookieEngine:
         ARCHETYPE_FORMULAS = {
 
             'QB': {
-                'Pocket Passer': {
-                    'Awareness': 18, 'Throw Power': 15, 'Short Acc': 14,
-                    'Med Acc': 13, 'Deep Acc': 10, 'Throw Under Pressure': 10,
+                'Strong Arm': {
+                    'Awareness': 18, 'Throw Power': 15, 'Short Acc': 10,
+                    'Med Acc': 13, 'Deep Acc': 14, 'Throw Under Pressure': 10,
                     'Play Action': 8, 'Break Sack': 6, 'Throw on Run': 4,
                     'Speed': 2,
                 },
-                'Dual Threat': {
-                    'Awareness': 14, 'Speed': 13, 'Throw on Run': 12,
+                'Field General QB': {
+                    'Awareness': 14, 'Speed': 9, 'Throw on Run': 9,
                     'Short Acc': 11, 'Med Acc': 10, 'Acceleration': 8,
                     'Break Sack': 8, 'Agility': 7, 'Throw Power': 9,
-                    'Deep Acc': 8,
+                    'Deep Acc': 9,
                 },
                 'Scrambler': {
                     'Awareness': 12, 'Speed': 16, 'Acceleration': 13,
@@ -1175,12 +1246,6 @@ class RookieEngine:
                     'Med Route': 10, 'Agility': 9, 'Pass Block': 8,
                     'Acceleration': 9,
                 },
-                'Balanced': {
-                    'Awareness': 13, 'Speed': 13, 'Carrying': 11,
-                    'Elusiveness': 10, 'BC Vision': 10, 'Trucking': 9,
-                    'Break Tackle': 9, 'Acceleration': 9, 'Agility': 8,
-                    'Stiff Arm': 8,
-                },
             },
 
             'FB': {
@@ -1189,7 +1254,7 @@ class RookieEngine:
                     'Impact Block': 14, 'Run Block': 14, 'Pass Block': 10,
                     'Trucking': 7, 'Carrying': 7,
                 },
-                'Receiving FB': {
+                'Utility': {
                     'Awareness': 14, 'Catching': 16, 'Catch in Traffic': 14,
                     'Short Route': 12, 'Lead Block': 10, 'Speed': 10,
                     'Pass Block': 9, 'Strength': 8, 'Run Block': 7,
@@ -1197,7 +1262,7 @@ class RookieEngine:
             },
 
             'WR': {
-                'Route Runner': {
+                'Playmaker': {
                     'Awareness': 14, 'Short Route': 16, 'Med Route': 14,
                     'Deep Route': 12, 'Release': 12, 'Catching': 12,
                     'Catch in Traffic': 8, 'Speed': 7, 'Agility': 5,
@@ -1217,25 +1282,20 @@ class RookieEngine:
                     'Med Route': 13, 'Release': 12, 'Catching': 10,
                     'Catch in Traffic': 9, 'Speed': 8, 'Acceleration': 6,
                 },
-                'Possession': {
-                    'Awareness': 15, 'Catching': 16, 'Catch in Traffic': 15,
-                    'Short Route': 13, 'Med Route': 11, 'Release': 10,
-                    'Spec Catch': 9, 'Speed': 6, 'Agility': 5,
-                },
             },
 
             'TE': {
-                'Receiving': {
+                'Vertical Threat': {
                     'Awareness': 13, 'Catching': 16, 'Short Route': 14,
                     'Med Route': 12, 'Catch in Traffic': 12, 'Release': 10,
                     'Speed': 9, 'Spec Catch': 8, 'Deep Route': 6,
                 },
-                'Blocking': {
+                'Blocking TE': {
                     'Awareness': 13, 'Strength': 16, 'Run Block': 15,
                     'Lead Block': 14, 'Impact Block': 13, 'Pass Block': 12,
                     'Run Block Power': 9, 'Run Block Finesse': 8,
                 },
-                'Hybrid': {
+                'Possession': {
                     'Awareness': 13, 'Catching': 13, 'Run Block': 12,
                     'Short Route': 12, 'Lead Block': 11, 'Strength': 10,
                     'Pass Block': 9, 'Med Route': 9, 'Speed': 8,
@@ -1254,11 +1314,11 @@ class RookieEngine:
                     'Run Block Power': 16, 'Impact Block': 13,
                     'Pass Block': 9, 'Run Block Finesse': 8, 'Agility': 5,
                 },
-                'Balanced': {
-                    'Awareness': 15, 'Strength': 15, 'Pass Block': 13,
-                    'Run Block': 13, 'Pass Block Power': 12,
-                    'Run Block Power': 11, 'Impact Block': 10,
-                    'Agility': 7, 'Pass Block Finesse': 4,
+                'Agile': {
+                    'Awareness': 15, 'Strength': 13, 'Pass Block': 13,
+                    'Run Block': 13, 'Pass Block Power': 8,
+                    'Run Block Power': 9, 'Run Block Finesse': 14, 'Impact Block': 10,
+                    'Agility': 9, 'Pass Block Finesse': 14,
                 },
             },
 
@@ -1273,11 +1333,11 @@ class RookieEngine:
                     'Run Block Power': 16, 'Impact Block': 13,
                     'Pass Block': 9, 'Run Block Finesse': 8, 'Agility': 5,
                 },
-                'Balanced': {
-                    'Awareness': 15, 'Strength': 15, 'Pass Block': 13,
-                    'Run Block': 13, 'Pass Block Power': 12,
-                    'Run Block Power': 11, 'Impact Block': 10,
-                    'Agility': 7, 'Pass Block Finesse': 4,
+                'Agile': {
+                    'Awareness': 15, 'Strength': 13, 'Pass Block': 13,
+                    'Run Block': 13, 'Pass Block Power': 8,
+                    'Run Block Power': 9, 'Run Block Finesse': 14, 'Impact Block': 10,
+                    'Agility': 9, 'Pass Block Finesse': 14,
                 },
             },
 
@@ -1292,11 +1352,11 @@ class RookieEngine:
                     'Run Block Power': 15, 'Impact Block': 13,
                     'Pass Block': 10, 'Run Block Finesse': 8, 'Agility': 6,
                 },
-                'Balanced': {
-                    'Awareness': 16, 'Strength': 14, 'Pass Block': 13,
-                    'Run Block': 13, 'Pass Block Power': 11,
-                    'Run Block Power': 11, 'Impact Block': 10,
-                    'Agility': 7, 'Pass Block Finesse': 5,
+                'Agile': {
+                    'Awareness': 15, 'Strength': 13, 'Pass Block': 13,
+                    'Run Block': 13, 'Pass Block Power': 8,
+                    'Run Block Power': 9, 'Run Block Finesse': 14, 'Impact Block': 10,
+                    'Agility': 9, 'Pass Block Finesse': 14,
                 },
             },
 
@@ -1317,44 +1377,27 @@ class RookieEngine:
                     'Block Shedding': 15, 'Hit Power': 14, 'Pursuit': 12,
                     'Power Move': 9, 'Speed': 5,
                 },
-                'Hybrid': {
-                    'Awareness': 12, 'Speed': 13, 'Power Move': 13,
-                    'Finesse Move': 13, 'Block Shedding': 13,
-                    'Tackling': 11, 'Pursuit': 10, 'Strength': 9,
-                    'Hit Power': 6,
-                },
             },
 
             'DT': {
-                'Run Stuffer': {
+                'Power Rusher': {
                     'Awareness': 13, 'Strength': 18, 'Block Shedding': 17,
                     'Tackling': 15, 'Hit Power': 13, 'Power Move': 12,
                     'Pursuit': 8, 'Finesse Move': 4,
                 },
-                'Pass Rusher': {
+                'Speed Rusher': {
                     'Awareness': 12, 'Strength': 15, 'Power Move': 16,
                     'Finesse Move': 15, 'Block Shedding': 14,
                     'Pursuit': 10, 'Tackling': 9, 'Speed': 9,
                 },
-                '1-Tech': {
+                'Nose Tackle': {
                     'Awareness': 14, 'Strength': 19, 'Block Shedding': 17,
                     'Tackling': 15, 'Hit Power': 13, 'Power Move': 10,
                     'Pursuit': 8, 'Speed': 4,
                 },
-                '3-Tech': {
-                    'Awareness': 13, 'Strength': 16, 'Power Move': 15,
-                    'Finesse Move': 14, 'Block Shedding': 14,
-                    'Speed': 10, 'Tackling': 9, 'Pursuit': 9,
-                },
             },
 
             'OLB': {
-                'Pass Rusher': {
-                    'Awareness': 12, 'Speed': 14, 'Finesse Move': 14,
-                    'Power Move': 13, 'Block Shedding': 13,
-                    'Pursuit': 10, 'Acceleration': 9, 'Tackling': 8,
-                    'Hit Power': 7,
-                },
                 'Run Stopper': {
                     'Awareness': 13, 'Strength': 15, 'Tackling': 17,
                     'Hit Power': 14, 'Block Shedding': 14,
@@ -1387,20 +1430,15 @@ class RookieEngine:
             },
 
             'CB': {
-                'Man Cover': {
+                'Man To Man': {
                     'Awareness': 14, 'Speed': 16, 'Man Coverage': 18,
                     'Press': 13, 'Catching': 10, 'Agility': 10,
                     'Play Rec': 9, 'Acceleration': 7, 'Zone Coverage': 3,
                 },
-                'Zone Cover': {
+                'Zone CB': {
                     'Awareness': 15, 'Speed': 13, 'Zone Coverage': 18,
                     'Play Rec': 15, 'Catching': 10, 'Man Coverage': 10,
                     'Agility': 9, 'Press': 5, 'Acceleration': 5,
-                },
-                'Press Coverage': {
-                    'Awareness': 13, 'Press': 18, 'Man Coverage': 16,
-                    'Speed': 14, 'Strength': 10, 'Tackling': 10,
-                    'Zone Coverage': 8, 'Play Rec': 7, 'Catching': 4,
                 },
                 'Slot': {
                     'Awareness': 15, 'Agility': 15, 'Speed': 13,
@@ -1411,12 +1449,12 @@ class RookieEngine:
             },
 
             'FS': {
-                'Center Field': {
-                    'Awareness': 16, 'Zone Coverage': 18, 'Play Rec': 16,
-                    'Speed': 14, 'Catching': 11, 'Spec Catch': 9,
-                    'Man Coverage': 8, 'Agility': 5, 'Tackling': 3,
+                'Run Support': {
+                    'Awareness': 13, 'Tackling': 18, 'Hit Power': 16,
+                    'Strength': 13, 'Pursuit': 12, 'Block Shedding': 10,
+                    'Zone Coverage': 8, 'Speed': 7, 'Play Rec': 3,
                 },
-                'Coverage': {
+                'Zone Safety': {
                     'Awareness': 16, 'Zone Coverage': 16, 'Man Coverage': 14,
                     'Play Rec': 14, 'Speed': 12, 'Catching': 10,
                     'Agility': 8, 'Tackling': 6, 'Press': 4,
@@ -1434,7 +1472,7 @@ class RookieEngine:
                     'Strength': 13, 'Pursuit': 12, 'Block Shedding': 10,
                     'Zone Coverage': 8, 'Speed': 7, 'Play Rec': 3,
                 },
-                'Coverage': {
+                'Zone Safety': {
                     'Awareness': 15, 'Zone Coverage': 15, 'Man Coverage': 14,
                     'Play Rec': 13, 'Speed': 13, 'Catching': 10,
                     'Tackling': 8, 'Hit Power': 7, 'Press': 5,
@@ -1662,7 +1700,11 @@ class RookieEngine:
         college_ovr = int(raw.get('college_ovr', 70))
         school = raw.get('school', '')
         cfb_arch = raw.get('cfb_archetype', 'Balanced')
-        madden_arch = CFB_TO_MADDEN_ARCHETYPE.get(cfb_arch, 'Balanced')
+        madden_arch_raw = CFB_TO_MADDEN_ARCHETYPE.get(cfb_arch, 'Balanced')
+        if isinstance(madden_arch_raw, list):
+            madden_arch = "/".join(madden_arch_raw)
+        else:
+            madden_arch = madden_arch_raw
 
         age = self.calculate_age(raw.get('class', 'JR'))
         outcome = self.determine_draft_outcome(proj_round)
@@ -1759,83 +1801,55 @@ class DraftDB:
         self.conn.executescript("""
                                 CREATE TABLE IF NOT EXISTS players
                                 (
-                                    id
-                                    INTEGER
-                                    PRIMARY
-                                    KEY
-                                    AUTOINCREMENT,
-                                    draft_year
-                                    INTEGER
-                                    NOT
-                                    NULL,
-                                    name
-                                    TEXT
-                                    NOT
-                                    NULL,
-                                    pos
-                                    TEXT
-                                    NOT
-                                    NULL,
-                                    cfb_archetype
-                                    TEXT,
-                                    madden_archetype
-                                    TEXT,
-                                    school
-                                    TEXT,
-                                    class_year
-                                    TEXT,
-                                    age
-                                    INTEGER,
-                                    height
-                                    TEXT,
-                                    weight
-                                    INTEGER,
-                                    jersey
-                                    INTEGER,
-                                    college_jersey
-                                    INTEGER
-                                    DEFAULT
-                                    0,
-                                    race
-                                    TEXT,
-                                    handedness
-                                    TEXT
-                                    DEFAULT
-                                    'Right',
-                                    throwing_style
-                                    TEXT,
-                                    proj_round
-                                    TEXT,
-                                    pick_number
-                                    INTEGER
-                                    DEFAULT
-                                    0,
-                                    outcome_tag
-                                    TEXT,
-                                    dev_trait
-                                    TEXT,
-                                    ovr
-                                    INTEGER,
-                                    college_ovr
-                                    INTEGER,
-                                    attrs_json
-                                    TEXT,
-                                    abbrev_attrs_json
-                                    TEXT,
-                                    equipment_json
-                                    TEXT,
-                                    logo_path
-                                    TEXT,
-                                    portrait_path
-                                    TEXT,
-                                    raw_cfb_json
-                                    TEXT,
-                                    is_created
-                                    INTEGER
-                                    DEFAULT
-                                    0
+                                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                                    draft_year INTEGER NOT NULL,
+                                    name TEXT NOT NULL,
+                                    pos TEXT NOT NULL,
+                                    cfb_archetype TEXT,
+                                    madden_archetype TEXT,
+                                    school TEXT,
+                                    class_year TEXT,
+                                    age INTEGER,
+                                    height TEXT,
+                                    weight INTEGER,
+                                    jersey INTEGER,
+                                    college_jersey INTEGER DEFAULT 0,
+                                    race TEXT,
+                                    handedness TEXT DEFAULT 'Right',
+                                    throwing_style TEXT,
+                                    proj_round TEXT,
+                                    pick_number INTEGER DEFAULT 0,
+                                    outcome_tag TEXT,
+                                    dev_trait TEXT,
+                                    ovr INTEGER,
+                                    college_ovr INTEGER,
+                                    attrs_json TEXT,
+                                    abbrev_attrs_json TEXT,
+                                    equipment_json TEXT,
+                                    logo_path TEXT,
+                                    portrait_path TEXT,
+                                    raw_cfb_json TEXT,
+                                    is_created INTEGER DEFAULT 0
                                 );
-                                -- Add new columns to existing DBs (safe to run multiple times)
+
+                                CREATE TABLE IF NOT EXISTS learned_weights
+                                (
+                                    pos TEXT NOT NULL,
+                                    attr_name TEXT NOT NULL,
+                                    offset REAL DEFAULT 0.0,
+                                    PRIMARY KEY (pos, attr_name)
+                                );
+
+                                CREATE TABLE IF NOT EXISTS feedback_history
+                                (
+                                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                                    player_id INTEGER,
+                                    pos TEXT NOT NULL,
+                                    attr_name TEXT NOT NULL,
+                                    predicted_val INTEGER,
+                                    actual_val INTEGER,
+                                    timestamp DATETIME DEFAULT CURRENT_TIMESTAMP
+                                );
                                 """)
         # Migrate existing databases by adding missing columns
         for col, definition in [
@@ -1846,7 +1860,70 @@ class DraftDB:
                 self.conn.execute(f"ALTER TABLE players ADD COLUMN {col} {definition}")
             except Exception:
                 pass  # Column already exists
+
+        # Migrate learned_weights table if it exists with old schema
+        try:
+            cur = self.conn.execute("PRAGMA table_info(learned_weights)")
+            cols = [row[1] for row in cur.fetchall()]
+            if cols and 'attr_name' not in cols:
+                # Old schema found, recreate it
+                self.conn.executescript("""
+                    DROP TABLE IF EXISTS learned_weights_old;
+                    ALTER TABLE learned_weights RENAME TO learned_weights_old;
+                    CREATE TABLE learned_weights
+                    (
+                        pos TEXT NOT NULL,
+                        attr_name TEXT NOT NULL,
+                        offset REAL DEFAULT 0.0,
+                        PRIMARY KEY (pos, attr_name)
+                    );
+                """)
+                # Note: We don't migrate data because the old schema used weights_json
+                # and the new one is normalized. It's better to start fresh or just drop.
+        except Exception:
+            pass
+
         self.conn.commit()
+
+    def save_learned_weights(self, pos, offsets):
+        for attr, val in offsets.items():
+            self.conn.execute("""
+                INSERT INTO learned_weights (pos, attr_name, offset)
+                VALUES (?, ?, ?)
+                ON CONFLICT(pos, attr_name) DO UPDATE SET offset=excluded.offset
+            """, (pos, attr, val))
+        self.conn.commit()
+
+    def add_feedback_entry(self, player_id, pos, attr_name, pred, actual):
+        self.conn.execute("""
+            INSERT INTO feedback_history (player_id, pos, attr_name, predicted_val, actual_val)
+            VALUES (?, ?, ?, ?, ?)
+        """, (player_id, pos, attr_name, pred, actual))
+        self.conn.commit()
+
+    def get_feedback_history(self, pos=None, attr_name=None):
+        query = "SELECT * FROM feedback_history"
+        params = []
+        if pos and attr_name:
+            query += " WHERE pos = ? AND attr_name = ?"
+            params = [pos, attr_name]
+        elif pos:
+            query += " WHERE pos = ?"
+            params = [pos]
+        
+        cur = self.conn.execute(query, params)
+        return cur.fetchall()
+
+    def get_learned_weights(self):
+        cur = self.conn.execute("SELECT pos, attr_name, offset FROM learned_weights")
+        rows = cur.fetchall()
+        result = {}
+        for r in rows:
+            p, attr, off = r['pos'], r['attr_name'], r['offset']
+            if p not in result:
+                result[p] = {}
+            result[p][attr] = off
+        return result
 
     def save_player(self, d):
         self.conn.execute("""
@@ -2193,11 +2270,6 @@ class App(tk.Tk):
         self.configure(bg=DARK)
         self.minsize(1100, 700)
 
-        self.engine   = RookieEngine()
-        self.logo_mgr = LogoManager()
-        self.portrait_dir = 'player_portraits'
-        os.makedirs(self.portrait_dir, exist_ok=True)
-
         self.year_var = tk.StringVar(value='2026')
         self.db_path  = DB_NAME
 
@@ -2205,6 +2277,10 @@ class App(tk.Tk):
 
         # Initialize DB (either default or from config)
         self.db = DraftDB(self.db_path)
+        self.engine = RookieEngine(self.db)
+        self.logo_mgr = LogoManager()
+        self.portrait_dir = 'player_portraits'
+        os.makedirs(self.portrait_dir, exist_ok=True)
         self.title(f'Madden Draft Class Converter — {os.path.basename(self.db_path)}')
 
         self._build_toolbar()
@@ -2290,6 +2366,7 @@ class App(tk.Tk):
             self.db.close()
             self.db_path = path
             self.db = DraftDB(path)
+            self.engine = RookieEngine(self.db)
             self._save_config()
             self.title(f'Madden Draft Class Converter — {os.path.basename(path)}')
             self.show_roster()
@@ -2308,6 +2385,7 @@ class App(tk.Tk):
             self.db.close()
             self.db_path = path
             self.db = DraftDB(path)
+            self.engine = RookieEngine(self.db)
             self._save_config()
             self.title(f'Madden Draft Class Converter — {os.path.basename(path)}')
             self.show_roster()
@@ -2729,7 +2807,7 @@ class App(tk.Tk):
 
         vsb = ttk.Scrollbar(self.page, orient='vertical',
                             command=self._roster_tree.yview)
-        self._roster_tree.configure(yscroll=vsb.set)
+        self._roster_tree.configure(yscrollcommand=vsb.set)
         self._roster_tree.pack(side='left', fill='both', expand=True, padx=(20, 0))
         vsb.pack(side='left', fill='y', pady=4)
 
@@ -2808,6 +2886,71 @@ class App(tk.Tk):
     # SCREEN: CREATION MODE
     # =========================================================================
 
+    def _ask_for_learning_feedback(self, player_id):
+        player = self.db.get_player(player_id)
+        if not player:
+            return
+
+        # Simple prompt to ask if they want to provide feedback
+        if not messagebox.askyesno("Learning Feedback", 
+                                  f"Would you like to provide the actual Madden ratings for {player['name']}?\nThis helps the app learn and convert more accurately."):
+            return
+
+        pos = player['pos']
+        # Get ALL attributes for the position from MADDEN_ATTRIBUTES
+        attrs_to_ask = MADDEN_ATTRIBUTES.get(pos, MADDEN_ATTRIBUTES.get('HB'))
+        
+        # Add OVR at the start
+        dialog = tk.Toplevel(self)
+        dialog.title(f"Feedback: {player['name']} ({pos})")
+        dialog.geometry("500x700")
+        dialog.configure(bg=DARK)
+        dialog.transient(self)
+        dialog.grab_set()
+
+        lbl(dialog, f"Enter Actual Madden Ratings for {player['name']}", font=FONT_HEAD).pack(pady=10)
+        
+        # Make the form scrollable because there are many ratings
+        sf = ScrollableFrame(dialog, bg=DARK)
+        sf.pack(padx=20, pady=10, fill='both', expand=True)
+        form = sf.inner
+
+        entries = {}
+        
+        # OVR entry
+        tk.Label(form, text="Actual OVR:", bg=DARK, fg=WHITE, font=FONT_BODY).grid(row=0, column=0, sticky='e', pady=5)
+        ovr_ent = ttk.Entry(form, width=10)
+        ovr_ent.grid(row=0, column=1, sticky='w', padx=10, pady=5)
+        ovr_ent.insert(0, str(player['ovr']))
+
+        predicted = json.loads(player.get('attrs_json', '{}'))
+
+        for i, attr in enumerate(attrs_to_ask):
+            tk.Label(form, text=f"{attr}:", bg=DARK, fg=WHITE, font=FONT_BODY).grid(row=i+1, column=0, sticky='e', pady=5)
+            ent = ttk.Entry(form, width=10)
+            ent.grid(row=i+1, column=1, sticky='w', padx=10, pady=5)
+            
+            # Pre-fill with predicted value
+            ent.insert(0, str(predicted.get(attr, 70)))
+            entries[attr] = ent
+
+        def save_feedback():
+            try:
+                actual_ovr = int(ovr_ent.get())
+                actual_attrs = {}
+                for attr, ent in entries.items():
+                    actual_attrs[attr] = int(ent.get())
+                
+                self.engine.learn_from_feedback(pos, actual_ovr, actual_attrs, player)
+                self.db.save_learned_weights(pos, self.engine.learned_offsets[pos])
+                
+                messagebox.showinfo("Success", "Feedback saved! The converter will now be more accurate for this position.")
+                dialog.destroy()
+            except ValueError:
+                messagebox.showerror("Error", "Please enter valid integer ratings.")
+
+        btn(dialog, "Save Feedback", save_feedback, bg=ACCENT).pack(pady=20)
+
     def show_creation_mode(self):
         win = tk.Toplevel(self)
         win.title(f'Creation Mode — {self.year_var.get()} Draft Class')
@@ -2842,7 +2985,7 @@ class App(tk.Tk):
                          command=lambda _c=c: _sort(tree, _c, False))
 
         vsb = ttk.Scrollbar(left, orient='vertical', command=tree.yview)
-        tree.configure(yscroll=vsb.set)
+        tree.configure(yscrollcommand=vsb.set)
         tree.pack(side='left', fill='both', expand=True, padx=(4, 0), pady=4)
         vsb.pack(side='right', fill='y', pady=4)
 
@@ -3118,6 +3261,11 @@ class App(tk.Tk):
                 return
             iid  = sel[0]
             d    = checklist_map[iid]
+            
+            # Check if we are marking as created (from False to True)
+            if not d['created']:
+                self._ask_for_learning_feedback(d['id'])
+                
             new  = self.db.toggle_created(d['id'], d['created'])
             checklist_map[iid]['created'] = new
             icon = '☑' if new else '☐'
