@@ -4,6 +4,7 @@ import sqlite3
 import random
 import json
 import csv
+import copy
 import os
 import threading
 import re
@@ -844,6 +845,318 @@ def generate_equipment(pos, race):
 class RookieEngine:
     """Core logic for converting CFB 26 players to Madden 26 rookies."""
 
+    # Attributes excluded from all OVR calculations (gameplay/franchise only)
+    OVR_EXCLUDED = {'Injury', 'Toughness', 'Stamina'}
+
+    # ----------------------------------------------------------------
+    # ARCHETYPE FORMULA DEFINITIONS
+    # Each entry is a dict of { attr_name: weight }.
+    # Weights represent the relative multiplier (they are normalised).
+    # AWR is injected into every formula as a mandatory heavy weight.
+    # ----------------------------------------------------------------
+    ARCHETYPE_FORMULAS = {
+
+        'QB': {
+            'Strong Arm': {
+                'Awareness': 18, 'Throw Power': 15, 'Short Acc': 10,
+                'Med Acc': 13, 'Deep Acc': 14, 'Throw Under Pressure': 10,
+                'Play Action': 8, 'Break Sack': 6, 'Throw on Run': 4,
+                'Speed': 2,
+            },
+            'Field General QB': {
+                'Awareness': 14, 'Speed': 9, 'Throw on Run': 9,
+                'Short Acc': 11, 'Med Acc': 10, 'Acceleration': 8,
+                'Break Sack': 8, 'Agility': 7, 'Throw Power': 9,
+                'Deep Acc': 9,
+            },
+            'Scrambler': {
+                'Awareness': 12, 'Speed': 16, 'Acceleration': 13,
+                'Agility': 12, 'Throw on Run': 11, 'Break Sack': 10,
+                'Juke Move': 8, 'Short Acc': 8, 'Med Acc': 6,
+                'Carrying': 4,
+            },
+            'Improviser': {
+                'Awareness': 13, 'Throw on Run': 14, 'Speed': 11,
+                'Break Sack': 12, 'Short Acc': 10, 'Med Acc': 9,
+                'Agility': 9, 'Juke Move': 8, 'Throw Power': 8,
+                'Spin Move': 6,
+            },
+        },
+
+        'HB': {
+            'Elusive Back': {
+                'Awareness': 12, 'Speed': 16, 'Agility': 14,
+                'Acceleration': 11, 'Elusiveness': 13, 'Juke Move': 10,
+                'Spin Move': 8, 'BC Vision': 8, 'Carrying': 5,
+                'Break Tackle': 3,
+            },
+            'Power Back': {
+                'Awareness': 12, 'Strength': 15, 'Trucking': 15,
+                'Break Tackle': 13, 'Stiff Arm': 12, 'Carrying': 10,
+                'Speed': 8, 'BC Vision': 8, 'Acceleration': 7,
+            },
+            'Receiving Back': {
+                'Awareness': 14, 'Speed': 12, 'Catching': 14,
+                'Catch in Traffic': 12, 'Short Route': 12,
+                'Med Route': 10, 'Agility': 9, 'Pass Block': 8,
+                'Acceleration': 9,
+            },
+        },
+
+        'FB': {
+            'Blocking FB': {
+                'Awareness': 14, 'Strength': 16, 'Lead Block': 18,
+                'Impact Block': 14, 'Run Block': 14, 'Pass Block': 10,
+                'Trucking': 7, 'Carrying': 7,
+            },
+            'Utility': {
+                'Awareness': 14, 'Catching': 16, 'Catch in Traffic': 14,
+                'Short Route': 12, 'Lead Block': 10, 'Speed': 10,
+                'Pass Block': 9, 'Strength': 8, 'Run Block': 7,
+            },
+        },
+
+        'WR': {
+            'Playmaker': {
+                'Awareness': 13, 'Speed': 15, 'Agility': 13,
+                'Acceleration': 12, 'Catching': 14, 'Juke Move': 11,
+                'Spin Move': 9, 'BC Vision': 8, 'Short Route': 5,
+            },
+            'Deep Threat': {
+                'Awareness': 12, 'Speed': 17, 'Acceleration': 14,
+                'Deep Acc': 16, 'Spec Catch': 14, 'Jumping': 12,
+                'Release': 10, 'Catching': 5,
+            },
+            'Slot': {
+                'Awareness': 15, 'Short Route': 17, 'Catch in Traffic': 15,
+                'Catching': 14, 'Agility': 12, 'Speed': 10,
+                'Med Route': 9, 'Release': 8,
+            },
+            'Route Runner': {
+                'Awareness': 14, 'Short Route': 16, 'Med Route': 16,
+                'Deep Route': 14, 'Catching': 12, 'Release': 10,
+                'Speed': 9, 'Agility': 9,
+            },
+        },
+
+        'TE': {
+            'Vertical Threat': {
+                'Awareness': 13, 'Speed': 15, 'Acceleration': 14,
+                'Catching': 15, 'Deep Route': 13, 'Spec Catch': 12,
+                'Jumping': 10, 'Med Route': 8,
+            },
+            'Blocking': {
+                'Awareness': 14, 'Strength': 16, 'Run Block': 18,
+                'Lead Block': 16, 'Impact Block': 14, 'Pass Block': 10,
+                'Catching': 6, 'Trucking': 6,
+            },
+            'Possession': {
+                'Awareness': 16, 'Catching': 18, 'Catch in Traffic': 16,
+                'Short Route': 14, 'Med Route': 12, 'Strength': 10,
+                'Speed': 8, 'Release': 6,
+            },
+        },
+
+        'OT': {
+            'Pass Protector': {
+                'Awareness': 16, 'Strength': 13, 'Pass Block': 17,
+                'Pass Block Power': 15, 'Pass Block Finesse': 14,
+                'Agility': 9, 'Run Block': 8, 'Impact Block': 8,
+            },
+            'Power': {
+                'Awareness': 15, 'Strength': 17, 'Run Block': 16,
+                'Run Block Power': 15, 'Impact Block': 13,
+                'Pass Block': 10, 'Run Block Finesse': 8, 'Agility': 6,
+            },
+            'Agile': {
+                'Awareness': 15, 'Strength': 13, 'Pass Block': 13,
+                'Run Block': 13, 'Pass Block Power': 8,
+                'Run Block Power': 9, 'Run Block Finesse': 14, 'Impact Block': 10,
+                'Agility': 9, 'Pass Block Finesse': 14,
+            },
+        },
+
+        'G': {
+            'Pass Protector': {
+                'Awareness': 16, 'Strength': 13, 'Pass Block': 17,
+                'Pass Block Power': 15, 'Pass Block Finesse': 14,
+                'Agility': 9, 'Run Block': 8, 'Impact Block': 8,
+            },
+            'Power': {
+                'Awareness': 15, 'Strength': 17, 'Run Block': 16,
+                'Run Block Power': 15, 'Impact Block': 13,
+                'Pass Block': 10, 'Run Block Finesse': 8, 'Agility': 6,
+            },
+            'Agile': {
+                'Awareness': 15, 'Strength': 13, 'Pass Block': 13,
+                'Run Block': 13, 'Pass Block Power': 8,
+                'Run Block Power': 9, 'Run Block Finesse': 14, 'Impact Block': 10,
+                'Agility': 9, 'Pass Block Finesse': 14,
+            },
+        },
+
+        'C': {
+            'Pass Protector': {
+                'Awareness': 16, 'Strength': 13, 'Pass Block': 17,
+                'Pass Block Power': 15, 'Pass Block Finesse': 14,
+                'Agility': 9, 'Run Block': 8, 'Impact Block': 8,
+            },
+            'Power': {
+                'Awareness': 15, 'Strength': 17, 'Run Block': 16,
+                'Run Block Power': 15, 'Impact Block': 13,
+                'Pass Block': 10, 'Run Block Finesse': 8, 'Agility': 6,
+            },
+            'Agile': {
+                'Awareness': 15, 'Strength': 13, 'Pass Block': 13,
+                'Run Block': 13, 'Pass Block Power': 8,
+                'Run Block Power': 9, 'Run Block Finesse': 14, 'Impact Block': 10,
+                'Agility': 9, 'Pass Block Finesse': 14,
+            },
+        },
+
+        'DE': {
+            'Speed Rusher': {
+                'Awareness': 12, 'Speed': 16, 'Acceleration': 14,
+                'Finesse Move': 16, 'Block Shedding': 14,
+                'Pursuit': 10, 'Agility': 9, 'Tackling': 5,
+                'Hit Power': 4,
+            },
+            'Power Rusher': {
+                'Awareness': 12, 'Strength': 16, 'Power Move': 18,
+                'Block Shedding': 16, 'Tackling': 12, 'Hit Power': 10,
+                'Pursuit': 9, 'Speed': 7,
+            },
+            'Run Stopper': {
+                'Awareness': 13, 'Strength': 15, 'Tackling': 17,
+                'Block Shedding': 15, 'Hit Power': 14, 'Pursuit': 12,
+                'Power Move': 9, 'Speed': 5,
+            },
+        },
+
+        'DT': {
+            'Power Rusher': {
+                'Awareness': 13, 'Strength': 18, 'Block Shedding': 17,
+                'Tackling': 15, 'Hit Power': 13, 'Power Move': 12,
+                'Pursuit': 8, 'Finesse Move': 4,
+            },
+            'Speed Rusher': {
+                'Awareness': 12, 'Strength': 15, 'Power Move': 16,
+                'Finesse Move': 15, 'Block Shedding': 14,
+                'Pursuit': 10, 'Tackling': 9, 'Speed': 9,
+            },
+            'Nose Tackle': {
+                'Awareness': 14, 'Strength': 19, 'Block Shedding': 17,
+                'Tackling': 15, 'Hit Power': 13, 'Power Move': 10,
+                'Pursuit': 8, 'Speed': 4,
+            },
+        },
+
+        'OLB': {
+            'Run Stopper': {
+                'Awareness': 13, 'Strength': 15, 'Tackling': 17,
+                'Hit Power': 14, 'Block Shedding': 14,
+                'Pursuit': 12, 'Power Move': 9, 'Speed': 6,
+            },
+            'Coverage': {
+                'Awareness': 15, 'Speed': 13, 'Man Coverage': 15,
+                'Zone Coverage': 14, 'Play Rec': 13,
+                'Catching': 9, 'Agility': 8, 'Tackling': 7,
+                'Press': 6,
+            },
+        },
+
+        'MLB': {
+            'Field General': {
+                'Awareness': 20, 'Play Rec': 16, 'Zone Coverage': 13,
+                'Tackling': 13, 'Pursuit': 11, 'Man Coverage': 9,
+                'Hit Power': 8, 'Block Shedding': 6, 'Speed': 4,
+            },
+            'Run Stopper': {
+                'Awareness': 14, 'Tackling': 18, 'Strength': 14,
+                'Hit Power': 14, 'Block Shedding': 13,
+                'Pursuit': 12, 'Play Rec': 9, 'Speed': 6,
+            },
+            'Coverage': {
+                'Awareness': 16, 'Man Coverage': 15, 'Zone Coverage': 15,
+                'Play Rec': 14, 'Speed': 12, 'Catching': 9,
+                'Agility': 8, 'Tackling': 7, 'Press': 4,
+            },
+        },
+
+        'CB': {
+            'Man To Man': {
+                'Awareness': 14, 'Speed': 16, 'Man Coverage': 18,
+                'Press': 13, 'Catching': 10, 'Agility': 10,
+                'Play Rec': 9, 'Acceleration': 7, 'Zone Coverage': 3,
+            },
+            'Zone CB': {
+                'Awareness': 15, 'Speed': 13, 'Zone Coverage': 18,
+                'Play Rec': 15, 'Catching': 10, 'Man Coverage': 10,
+                'Agility': 9, 'Press': 5, 'Acceleration': 5,
+            },
+            'Slot': {
+                'Awareness': 15, 'Agility': 15, 'Speed': 13,
+                'Man Coverage': 13, 'Zone Coverage': 12,
+                'Play Rec': 11, 'Catching': 9, 'Press': 7,
+                'Acceleration': 5,
+            },
+        },
+
+        'FS': {
+            'Run Support': {
+                'Awareness': 13, 'Tackling': 18, 'Hit Power': 16,
+                'Strength': 13, 'Pursuit': 12, 'Block Shedding': 10,
+                'Zone Coverage': 8, 'Speed': 7, 'Play Rec': 3,
+            },
+            'Zone Safety': {
+                'Awareness': 16, 'Zone Coverage': 16, 'Man Coverage': 14,
+                'Play Rec': 14, 'Speed': 12, 'Catching': 10,
+                'Agility': 8, 'Tackling': 6, 'Press': 4,
+            },
+            'Hybrid': {
+                'Awareness': 14, 'Speed': 13, 'Zone Coverage': 13,
+                'Tackling': 12, 'Hit Power': 12, 'Play Rec': 11,
+                'Man Coverage': 10, 'Catching': 8, 'Pursuit': 7,
+            },
+        },
+
+        'SS': {
+            'Run Support': {
+                'Awareness': 13, 'Tackling': 18, 'Hit Power': 16,
+                'Strength': 13, 'Pursuit': 12, 'Block Shedding': 10,
+                'Zone Coverage': 8, 'Speed': 7, 'Play Rec': 3,
+            },
+            'Zone Safety': {
+                'Awareness': 15, 'Zone Coverage': 15, 'Man Coverage': 14,
+                'Play Rec': 13, 'Speed': 13, 'Catching': 10,
+                'Tackling': 8, 'Hit Power': 7, 'Press': 5,
+            },
+            'Hybrid': {
+                'Awareness': 14, 'Tackling': 14, 'Hit Power': 13,
+                'Zone Coverage': 12, 'Speed': 12, 'Man Coverage': 10,
+                'Play Rec': 10, 'Pursuit': 8, 'Block Shedding': 7,
+            },
+        },
+
+        'K': {
+            'Power': {
+                'Awareness': 12, 'Kick Power': 55, 'Kick Accuracy': 33,
+            },
+            'Accuracy': {
+                'Awareness': 14, 'Kick Accuracy': 52, 'Kick Power': 34,
+            },
+        },
+
+        'P': {
+            'Power': {
+                'Awareness': 12, 'Kick Power': 55, 'Kick Accuracy': 33,
+            },
+            'Accuracy': {
+                'Awareness': 14, 'Kick Accuracy': 52, 'Kick Power': 34,
+            },
+        },
+    }
+
     # ---- Draft outcome probabilities ----------------------------------------
     OUTCOME_PROBS = {
         '1st Round': {'GENERATIONAL': 0.10, 'Standard': 0.75, 'BUST': 0.15},
@@ -867,16 +1180,66 @@ class RookieEngine:
     # Pro Tax: athletic vs positional attribute scaling
     # is_athletic=True means speed/acc/agi/str/jumping (retained more)
     # is_athletic=False means positional skills (taxed more heavily)
-    ATHLETIC_RETENTION  = 0.94   # base for speed/agility/strength type stats
-    SKILL_RETENTION     = 0.82   # base for positional skills (QB accuracy, coverage, etc.)
+    ATHLETIC_RETENTION  = 0.95   # base for speed/agility/strength type stats
+    SKILL_RETENTION     = 0.85   # base for positional skills (QB accuracy, coverage, etc.)
     ELITE_SPEED_FLOOR   = 0.97   # if college speed ≥ 95, use this as minimum retention
-    SKILL_ELITE_BOOST   = 0.06   # extra retention for elite (96+) positional skills
+    SKILL_ELITE_BOOST   = 0.07   # extra retention for elite (96+) positional skills
 
     def __init__(self, db=None):
         self.db = db
         self.learned_offsets = {}
+        # New configurable conversion settings
+        self.conversion_settings = {
+            'retention': {
+                'athletic': 0.95,
+                'skill': 0.85
+            },
+            'boosts': {
+                'primary': 8,
+                'secondary': 4,
+                'penalty': -6
+            },
+            'draft': {
+                'max_ovr': 83,
+                'bust_count': 15,
+                'sleepers_per_round': 2,
+                'busts_per_round_1_3': 3
+            },
+            'adjustments': {
+                'global_nerf': 0.0,    # Flat points subtracted from ALL converted ratings
+                'input_nerf': 2.0,     # Flat points subtracted from ratings entered by user
+                'positional': {},      # e.g. {'QB': {'Throw Power': 2}}
+                'archetype': {},       # e.g. {'Strong Arm': {'Deep Acc': 3}}
+                'individual': {}       # e.g. {'Speed': -1}
+            },
+            'ovr_formulas': {}         # e.g. {'QB': {'Strong Arm': {'Awareness': 20, ...}}}
+        }
         if self.db:
             self._load_learned_weights()
+        
+        # Ensure draft config exists for safe access elsewhere
+        if 'draft' not in self.conversion_settings:
+            self.conversion_settings['draft'] = {
+                'max_ovr': 83, 
+                'bust_count': 15,
+                'sleepers_per_round': 2,
+                'busts_per_round_1_3': 3,
+                'pro_readiness': 2.0
+            }
+        else:
+            if 'sleepers_per_round' not in self.conversion_settings['draft']:
+                self.conversion_settings['draft']['sleepers_per_round'] = 2
+            if 'busts_per_round_1_3' not in self.conversion_settings['draft']:
+                self.conversion_settings['draft']['busts_per_round_1_3'] = 3
+            if 'pro_readiness' not in self.conversion_settings['draft']:
+                self.conversion_settings['draft']['pro_readiness'] = 2.0
+        if 'adjustments' not in self.conversion_settings:
+            self.conversion_settings['adjustments'] = {
+                'global_nerf': 0.0, 'input_nerf': 2.0, 
+                'positional': {}, 'archetype': {}, 'individual': {}
+            }
+        if 'ovr_formulas' not in self.conversion_settings:
+            self.conversion_settings['ovr_formulas'] = {}
 
     def _load_learned_weights(self):
         if self.db:
@@ -913,8 +1276,73 @@ class RookieEngine:
                 current_offset = self.learned_offsets[pos].get(attr, 0.0)
                 self.learned_offsets[pos][attr] = current_offset + (diff * 0.2)
 
-    def determine_draft_outcome(self, proj_round):
-        probs = self.OUTCOME_PROBS.get(proj_round, self.OUTCOME_PROBS['UDFA'])
+    def determine_draft_outcome(self, proj_round, draft_rank=0):
+        probs = copy.deepcopy(self.OUTCOME_PROBS.get(proj_round, self.OUTCOME_PROBS['UDFA']))
+        
+        # If we have a specific draft rank (e.g. 1-10), boost GENERATIONAL/Standard chances
+        if proj_round == '1st Round' and 1 <= draft_rank <= 10:
+            probs['GENERATIONAL'] = min(0.40, probs.get('GENERATIONAL', 0.10) + 0.15)
+            # Rebalance
+            others = [k for k in probs if k != 'GENERATIONAL']
+            total_others = sum(probs[k] for k in others)
+            diff = 0.15
+            if total_others > 0:
+                for k in others:
+                    probs[k] = max(0.01, probs[k] - (diff * (probs[k] / total_others)))
+        
+        # Adjust bust probability based on user settings
+        d_cfg = self.conversion_settings.get('draft', {})
+        custom_bust_pct = d_cfg.get('bust_count', 15)
+        sleepers_per_round = d_cfg.get('sleepers_per_round', 2)
+        busts_per_round_1_3 = d_cfg.get('busts_per_round_1_3', 3)
+        
+        # 1. Handle Sleeper Adjustment (Rounds 2-7 + UDFA)
+        if proj_round != '1st Round' and 'SLEEPER' in probs:
+            # We assume ~32 players per round. 
+            # If user wants 2 sleepers per round, that's 2/32 = 0.0625 prob.
+            # Default in 2nd round is 0.05, 3rd is 0.18, etc.
+            new_sleeper_prob = sleepers_per_round / 32.0
+            old_sleeper = probs['SLEEPER']
+            diff = new_sleeper_prob - old_sleeper
+            probs['SLEEPER'] = new_sleeper_prob
+            
+            # Rebalance
+            others = [k for k in probs if k != 'SLEEPER']
+            total_others = sum(probs[k] for k in others)
+            if total_others > 0:
+                for k in others:
+                    probs[k] = max(0.01, probs[k] - (diff * (probs[k] / total_others)))
+
+        # 2. Handle Bust Adjustment for 1st 3 Rounds
+        is_early_round = proj_round in ['1st Round', '2nd Round', '3rd Round']
+        if is_early_round and 'BUST' in probs:
+            new_bust_prob = busts_per_round_1_3 / 32.0
+            old_bust = probs['BUST']
+            diff = new_bust_prob - old_bust
+            probs['BUST'] = new_bust_prob
+            
+            # Rebalance
+            others = [k for k in probs if k != 'BUST']
+            total_others = sum(probs[k] for k in others)
+            if total_others > 0:
+                for k in others:
+                    probs[k] = max(0.01, probs[k] - (diff * (probs[k] / total_others)))
+        
+        # 3. Handle Global Bust Intensity (applied after specific round adjustments if not early round)
+        elif 'BUST' in probs:
+            scale = custom_bust_pct / 15.0 if 15.0 > 0 else 1.0
+            old_bust = probs['BUST']
+            new_bust = min(0.9, old_bust * scale)
+            diff = new_bust - old_bust
+            probs['BUST'] = new_bust
+            
+            # Reduce others proportionally
+            others = [k for k in probs if k != 'BUST']
+            total_others = sum(probs[k] for k in others)
+            if total_others > 0:
+                for k in others:
+                    probs[k] = max(0.01, probs[k] - (diff * (probs[k] / total_others)))
+
         outcomes = list(probs.keys())
         weights  = list(probs.values())
         return random.choices(outcomes, weights=weights)[0]
@@ -938,7 +1366,7 @@ class RookieEngine:
         if 'RS' in c: base += 1
         return base
 
-    def apply_pro_tax(self, val, outcome, is_athletic, age, college_ovr, attr_name=None, pos=None):
+    def apply_pro_tax(self, val, outcome, is_athletic, age, college_ovr, attr_name=None, pos=None, cfb_arch=None):
         """Convert a single CFB attribute to its Madden equivalent."""
         try:
             v = float(val)
@@ -948,15 +1376,17 @@ class RookieEngine:
         is_elite_skill  = v >= 96
         is_elite_player = college_ovr >= 96
 
+        retention_cfg = self.conversion_settings.get('retention', {})
+        
         if is_athletic:
-            retention = self.ATHLETIC_RETENTION
+            retention = retention_cfg.get('athletic', self.ATHLETIC_RETENTION)
             # Elite athletes retain more speed — 99 spd in college → ~94-96 in NFL
             if is_elite_skill:
                 retention = max(retention, self.ELITE_SPEED_FLOOR)
             if is_elite_player:
                 retention += 0.01
         else:
-            retention = self.SKILL_RETENTION
+            retention = retention_cfg.get('skill', self.SKILL_RETENTION)
             if is_elite_skill:
                 retention += self.SKILL_ELITE_BOOST
             if is_elite_player:
@@ -975,6 +1405,27 @@ class RookieEngine:
         if pos and attr_name and pos in self.learned_offsets:
             result += self.learned_offsets[pos].get(attr_name, 0.0)
 
+        # Apply User Custom Adjustments
+        adj = self.conversion_settings.get('adjustments', {})
+        
+        # 1. Global Nerf
+        result -= adj.get('global_nerf', 0.0)
+        
+        # 2. Pro Readiness Boost
+        result += self.conversion_settings.get('draft', {}).get('pro_readiness', 0.0)
+        
+        # 3. Individual Rating Adjustment
+        if attr_name:
+            result += adj.get('individual', {}).get(attr_name, 0.0)
+            
+        # 3. Positional Adjustment
+        if pos and attr_name:
+            result += adj.get('positional', {}).get(pos, {}).get(attr_name, 0.0)
+            
+        # 4. Archetype Adjustment
+        if cfb_arch and attr_name:
+            result += adj.get('archetype', {}).get(cfb_arch, {}).get(attr_name, 0.0)
+
         result += random.randint(-2, 2)
         cap = 99 if outcome == 'GENERATIONAL' else 96
         return max(60, min(int(result), cap))
@@ -989,19 +1440,30 @@ class RookieEngine:
         madden_attrs = MADDEN_ATTRIBUTES.get(pos, MADDEN_ATTRIBUTES.get('HB'))
         result = {}
 
+        # User-input nerfing
+        adj = self.conversion_settings.get('adjustments', {})
+        input_nerf = adj.get('input_nerf', 0.0)
+        
+        nerfed_inputs = {}
+        for k, v in cfb_inputs.items():
+            if isinstance(v, (int, float)):
+                nerfed_inputs[k] = v - input_nerf
+            else:
+                nerfed_inputs[k] = v
+
         # Athletic attrs — convert directly from input if supplied
         athletic_keys = {'Speed', 'Acceleration', 'Agility', 'Strength', 'Jumping'}
 
         for attr in madden_attrs:
-            raw = cfb_inputs.get(attr)
+            raw = nerfed_inputs.get(attr)
 
             if attr in athletic_keys:
                 if raw is not None:
-                    result[attr] = self.apply_pro_tax(raw, outcome, True, age, college_ovr, attr, pos)
+                    result[attr] = self.apply_pro_tax(raw, outcome, True, age, college_ovr, attr, pos, cfb_archetype)
                 else:
                     # Estimate from nearby athletic attributes
-                    base = cfb_inputs.get('Speed', cfb_inputs.get('Acceleration', 75))
-                    result[attr] = self.apply_pro_tax(base * 0.95, outcome, True, age, college_ovr, attr, pos)
+                    base = nerfed_inputs.get('Speed', nerfed_inputs.get('Acceleration', 75))
+                    result[attr] = self.apply_pro_tax(base * 0.95, outcome, True, age, college_ovr, attr, pos, cfb_archetype)
 
             elif attr == 'Stamina':
                 result[attr] = random.randint(80, 95)
@@ -1010,27 +1472,29 @@ class RookieEngine:
                 result[attr] = random.randint(75, 93)
 
             elif attr == 'Awareness':
-                raw_awr = cfb_inputs.get('Awareness', 60)
-                converted = self.apply_pro_tax(raw_awr, outcome, False, age, college_ovr, attr, pos)
+                raw_awr = nerfed_inputs.get('Awareness', 60)
+                converted = self.apply_pro_tax(raw_awr, outcome, False, age, college_ovr, attr, pos, cfb_archetype)
                 # Rookies lose awareness adjusting to NFL system
                 result[attr] = max(55, int(converted * 0.88))
 
             else:
                 # Positional skill — convert from input or generate
                 if raw is not None:
-                    result[attr] = self.apply_pro_tax(raw, outcome, False, age, college_ovr, attr, pos)
+                    result[attr] = self.apply_pro_tax(raw, outcome, False, age, college_ovr, attr, pos, cfb_archetype)
                 else:
                     # Infer from archetype: primary attrs get higher base
-                    base = self._infer_base(attr, cfb_archetype, cfb_inputs, pos)
-                    result[attr] = self.apply_pro_tax(base, outcome, False, age, college_ovr, attr, pos)
+                    base = self._infer_base(attr, cfb_archetype, nerfed_inputs, pos)
+                    # Add some randomness to inferred base before pro tax
+                    base += random.randint(-4, 4)
+                    result[attr] = self.apply_pro_tax(base, outcome, False, age, college_ovr, attr, pos, cfb_archetype)
 
         # --- Generate universal extra attributes ---
 
         # Change of Direction: derived from Agility (±2 random variance)
         agi = result.get('Agility')
         if agi is None:
-            raw_agi = cfb_inputs.get('Agility', cfb_inputs.get('Speed', 75))
-            agi = self.apply_pro_tax(raw_agi, outcome, True, age, college_ovr, 'Agility', pos)
+            raw_agi = nerfed_inputs.get('Agility', nerfed_inputs.get('Speed', 75))
+            agi = self.apply_pro_tax(raw_agi, outcome, True, age, college_ovr, 'Agility', pos, cfb_archetype)
         result['Change of Direction'] = max(60, min(99, agi + random.randint(-2, 2)))
 
         # Toughness: independent from positional skill, slightly age-boosted
@@ -1045,7 +1509,7 @@ class RookieEngine:
             spd = result.get('Speed', 75)
             agi_val = result.get('Agility', 75)
             kr_base = int((spd * 0.6 + agi_val * 0.4))
-            result['Kick Return'] = self.apply_pro_tax(kr_base, outcome, True, age, college_ovr, 'Kick Return', pos)
+            result['Kick Return'] = self.apply_pro_tax(kr_base, outcome, True, age, college_ovr, 'Kick Return', pos, cfb_archetype)
 
         return result
 
@@ -1082,10 +1546,10 @@ class RookieEngine:
         avg_skill = sum(positional_vals) / len(positional_vals) if positional_vals else 72
 
         # Archetype-based attribute group boosts
-        # NOTE: Extend this mapping for any new archetypes added
-        primary_boost  =  8
-        secondary_boost = 4
-        penalty        = -6
+        boost_cfg = self.conversion_settings.get('boosts', {})
+        primary_boost  =  boost_cfg.get('primary', 8)
+        secondary_boost = boost_cfg.get('secondary', 4)
+        penalty        = boost_cfg.get('penalty', -6)
 
         archetype_primary = {
             'Strong Arm':       ['Throw Power', 'Med Acc', 'Deep Acc'],
@@ -1506,7 +1970,10 @@ class RookieEngine:
         # Resolve position to formula group
         formula_pos = norm
         # FB uses its own group; OL positions each have their own
-        formulas = ARCHETYPE_FORMULAS.get(formula_pos)
+        formulas = self.conversion_settings.get('ovr_formulas', {}).get(formula_pos)
+        if not formulas:
+            formulas = ARCHETYPE_FORMULAS.get(formula_pos)
+            
         if not formulas:
             # Fallback: simple weighted average excluding OVR-excluded attrs
             eligible = {k: v for k, v in attrs.items() if k not in OVR_EXCLUDED}
@@ -1543,14 +2010,18 @@ class RookieEngine:
         best_raw = max(_score_archetype(w) for w in formulas.values())
 
         # Rookie adjustment: rookies haven't translated college skills yet
-        best_raw -= 8
+        best_raw -= 6
 
         # Dev trait caps the initial rookie OVR ceiling
-        caps = {'Normal': 73, 'Star': 76, 'Superstar': 79, 'X-Factor': 83}
+        caps = {'Normal': 74, 'Star': 78, 'Superstar': 82, 'X-Factor': 86}
         cap = caps.get(dev_trait, 73)
 
         # Visible clamp: 12 floor (engine minimum), cap ceiling
-        return max(12, min(int(best_raw), cap))
+        final_ovr = max(12, min(int(best_raw), cap))
+        
+        # User defined global max OVR
+        max_ovr_limit = self.conversion_settings.get('draft', {}).get('max_ovr', 99)
+        return min(final_ovr, max_ovr_limit)
 
     def get_school_boost(self, school, proj_round):
         """
@@ -1707,7 +2178,8 @@ class RookieEngine:
             madden_arch = madden_arch_raw
 
         age = self.calculate_age(raw.get('class', 'JR'))
-        outcome = self.determine_draft_outcome(proj_round)
+        draft_rank = raw.get('draft_rank', 0)
+        outcome = self.determine_draft_outcome(proj_round, draft_rank)
         
         dev_choice = raw.get('dev_trait_choice', 'Auto')
         if dev_choice == 'Auto':
@@ -1996,7 +2468,7 @@ class DraftDB:
 
     def get_class(self, year):
         cur = self.conn.execute(
-            "SELECT * FROM players WHERE draft_year=? ORDER BY pick_number ASC",
+            "SELECT *, raw_cfb_json as raw_json FROM players WHERE draft_year=? ORDER BY pick_number ASC",
             (int(year),)
         )
         return [dict(r) for r in cur.fetchall()]
@@ -2119,6 +2591,16 @@ class DraftDB:
                         except (ValueError, TypeError):
                             pass
 
+                draft_rank = 0
+                for k in ('rank', 'draft rank', 'big board'):
+                    v = find(row, k)
+                    if v:
+                        try:
+                            draft_rank = int(float(v))
+                            break
+                        except (ValueError, TypeError):
+                            pass
+
                 raw = {
                     'draft_year':     int(year),
                     'name':           name,
@@ -2127,6 +2609,7 @@ class DraftDB:
                     'school':         school,
                     'class':          find(row, 'class', 'year', 'class year') or 'JR',
                     'college_ovr':    college_ovr,
+                    'draft_rank':     draft_rank,
                     'height':         find(row, 'height', 'ht') or "6'0",
                     'weight':         find(row, 'weight', 'wt') or '210',
                     'jersey':         find(row, 'jersey', 'jsy', 'number') or '0',
@@ -2304,14 +2787,21 @@ class App(tk.Tk):
                 if last:
                     self.db_path = last
                 self.year_var.set(cfg.get('last_year', '2026'))
+                
+                # Load conversion settings
+                if 'conversion_settings' in cfg:
+                    self.engine.conversion_settings = cfg['conversion_settings']
         except Exception:
             pass
 
     def _save_config(self):
         try:
             with open('scout_config.json', 'w') as f:
-                json.dump({'last_db': self.db_path,
-                           'last_year': self.year_var.get()}, f)
+                json.dump({
+                    'last_db': self.db_path,
+                    'last_year': self.year_var.get(),
+                    'conversion_settings': self.engine.conversion_settings
+                }, f, indent=4)
         except Exception:
             pass
 
@@ -2340,6 +2830,8 @@ class App(tk.Tk):
         vm.add_command(label='Roster Board',  command=self.show_roster)
         vm.add_command(label='Creation Mode', command=self.show_creation_mode)
         vm.add_command(label='Dashboard',     command=self.show_dashboard)
+        vm.add_separator()
+        vm.add_command(label='Conversion Settings', command=self.show_conversion_settings)
         mb.add_cascade(label='View', menu=vm)
         self.config(menu=mb)
 
@@ -2483,12 +2975,16 @@ class App(tk.Tk):
 
         inputs = {}
 
+        def _trigger_preview(*_):
+            self.after(50, _update_preview)
+
         def row_entry(parent, label, key, default='', width=18, r=0, c=0):
             lbl(parent, label+':', bg=DARK2, fg=WHITE,
                 font=FONT_SMALL).grid(row=r, column=c, sticky='e', padx=4, pady=3)
             e = tk.Entry(parent, width=width)
             e.insert(0, str(edit_data.get(key, default)))
             e.grid(row=r, column=c+1, sticky='w', padx=4, pady=3)
+            e.bind('<KeyRelease>', _trigger_preview)
             inputs[key] = e
 
         row_entry(bio, 'Name', 'name', '', 22, 0, 0)
@@ -2509,6 +3005,7 @@ class App(tk.Tk):
 
         # Position dropdown
         pos_var = tk.StringVar(value=edit_data.get('pos', 'QB'))
+        pos_var.trace_add('write', lambda *_: _trigger_preview())
         lbl(bio, 'Position:', bg=DARK2, font=FONT_SMALL).grid(row=0, column=4, sticky='e', padx=4)
         pos_cb = ttk.Combobox(bio, textvariable=pos_var, values=ALL_POSITIONS,
                               width=8, state='readonly')
@@ -2516,6 +3013,7 @@ class App(tk.Tk):
 
         # Class dropdown
         cls_var = tk.StringVar(value=edit_data.get('class_year', 'JR'))
+        cls_var.trace_add('write', lambda *_: _trigger_preview())
         lbl(bio, 'Class:', bg=DARK2, font=FONT_SMALL).grid(row=1, column=4, sticky='e', padx=4)
         ttk.Combobox(bio, textvariable=cls_var, values=CLASS_OPTIONS,
                      width=10, state='readonly').grid(row=1, column=5, sticky='w', padx=4)
@@ -2528,18 +3026,21 @@ class App(tk.Tk):
 
         # Round dropdown
         rnd_var = tk.StringVar(value=edit_data.get('proj_round', '1st Round'))
+        rnd_var.trace_add('write', lambda *_: _trigger_preview())
         lbl(bio, 'Proj. Round:', bg=DARK2, font=FONT_SMALL).grid(row=3, column=0, sticky='e', padx=4)
         ttk.Combobox(bio, textvariable=rnd_var, values=ROUND_OPTIONS,
                      width=12, state='readonly').grid(row=3, column=1, sticky='w', padx=4)
 
         # Dev Trait dropdown
         dev_var = tk.StringVar(value=edit_data.get('dev_trait', 'Auto'))
+        dev_var.trace_add('write', lambda *_: _trigger_preview())
         lbl(bio, 'Dev Trait:', bg=DARK2, font=FONT_SMALL).grid(row=3, column=4, sticky='e', padx=4)
         ttk.Combobox(bio, textvariable=dev_var, values=DEV_TRAIT_OPTIONS,
                      width=12, state='readonly').grid(row=3, column=5, sticky='w', padx=4)
 
         # CFB Archetype
         arch_var = tk.StringVar()
+        arch_var.trace_add('write', lambda *_: _trigger_preview())
         lbl(bio, 'CFB Archetype:', bg=DARK2, font=FONT_SMALL).grid(row=3, column=2, sticky='e', padx=4)
         arch_cb = ttk.Combobox(bio, textvariable=arch_var, width=20, state='readonly')
         arch_cb.grid(row=3, column=3, sticky='w', padx=4)
@@ -2657,6 +3158,69 @@ class App(tk.Tk):
         if 'school' in inputs:
             inputs['school'].bind('<FocusOut>', _on_school_blur)
 
+        # ---- Real-time Preview Panel ----
+        preview_outer = tk.LabelFrame(self.page, text=' Madden Preview (Real-time) ',
+                                      bg=DARK2, fg=AMBER, font=FONT_HEAD)
+        preview_outer.pack(fill='x', padx=20, pady=6)
+        
+        preview_frame = tk.Frame(preview_outer, bg=DARK2)
+        preview_frame.pack(fill='x', padx=10, pady=8)
+        
+        ovr_lbl = lbl(preview_frame, "Madden OVR: --", font=('Arial', 18, 'bold'), fg=AMBER, bg=DARK2)
+        ovr_lbl.pack(side='left', padx=20)
+        
+        attr_preview_lbl = lbl(preview_frame, "", font=FONT_SMALL, fg=WHITE, bg=DARK2, justify='left')
+        attr_preview_lbl.pack(side='left', padx=20, fill='x', expand=True)
+
+        def _update_preview():
+            try:
+                cfb_attrs = {}
+                for k, e in attr_entries.items():
+                    try:
+                        cfb_attrs[k] = int(e.get() or 75)
+                    except:
+                        cfb_attrs[k] = 75
+                
+                pos = pos_var.get()
+                cfb_arch = arch_var.get()
+                college_ovr = int(inputs['college_ovr'].get() or 75)
+                
+                # Mock a conversion without saving
+                raw = {
+                    'draft_year': int(self.year_var.get()),
+                    'name': 'Preview',
+                    'pos': pos,
+                    'cfb_archetype': cfb_arch,
+                    'class': cls_var.get(),
+                    'college_ovr': college_ovr,
+                    'height': inputs['height'].get() or "6'0",
+                    'weight': inputs['weight'].get() or '210',
+                    'outcome_tag': 'Standard',
+                    'dev_trait_choice': dev_var.get(),
+                    'cfb_attrs': cfb_attrs,
+                    'age': self.engine.calculate_age(cls_var.get()),
+                }
+                
+                # We need to bypass some randomization for stable preview
+                # or just use the engine's internal methods
+                age = raw['age']
+                outcome = 'Standard' if raw['dev_trait_choice'] == 'Auto' else raw['dev_trait_choice']
+                if outcome not in ['Standard', 'BUST', 'GEM', 'GENERATIONAL', 'SLEEPER']:
+                     outcome = 'Standard'
+                
+                madden_attrs = self.engine.generate_full_attributes(pos, cfb_arch, cfb_attrs, outcome, age, college_ovr)
+                ovr = self.engine.calculate_ovr(pos, madden_attrs, 'Normal')
+                
+                ovr_lbl.config(text=f"Madden OVR: {ovr}")
+                
+                # Show top 5 Madden attributes
+                sorted_attrs = sorted(madden_attrs.items(), key=lambda x: x[1], reverse=True)
+                top_5 = [f"{k}: {v}" for k, v in sorted_attrs[:6] if k != 'Awareness']
+                attr_preview_lbl.config(text="Key Stats: " + " | ".join(top_5))
+            except Exception as e:
+                ovr_lbl.config(text="Madden OVR: --")
+                attr_preview_lbl.config(text="")
+
         # ---- CFB Attribute entry grid ---------------------------------------
         attr_outer = tk.LabelFrame(self.page, text=' CFB 26 Key Attributes ',
                                    bg=DARK2, fg=GREEN, font=FONT_HEAD)
@@ -2693,6 +3257,7 @@ class App(tk.Tk):
                 e = tk.Entry(attr_grid, width=5)
                 e.insert(0, default_val)
                 e.grid(row=r, column=c*2+1, sticky='w', padx=4, pady=2)
+                e.bind('<KeyRelease>', _trigger_preview)
                 attr_entries[key] = e
 
         # ---- Save button ----------------------------------------------------
@@ -2774,6 +3339,7 @@ class App(tk.Tk):
 
         # Init
         on_pos_change()
+        _update_preview()
 
     # =========================================================================
     # SCREEN: ROSTER BOARD
@@ -3354,6 +3920,429 @@ class App(tk.Tk):
                 side='left',  padx=12, pady=3)
             lbl(rf, str(cnt), bg=DARK2, fg=WHITE,  font=FONT_BODY).pack(
                 side='right', padx=12, pady=3)
+
+    # =========================================================================
+    # SCREEN: CONVERSION SETTINGS
+    # =========================================================================
+
+    def show_conversion_settings(self):
+        self._clear()
+        self._page_header('Conversion Settings', 'Adjust how CFB ratings map to Madden')
+
+        container = ScrollableFrame(self.page)
+        container.pack(fill='both', expand=True, padx=40, pady=10)
+        inner = container.inner
+        inner.configure(bg=DARK)
+
+        # Help Text
+        help_txt = ("Adjust retention, boosts, and draft-wide settings.\n"
+                    "Regen Class: Applies these settings (and learned feedback) to all players in the current year.")
+        lbl(inner, help_txt, fg=GREY, font=FONT_SMALL, justify='left').pack(pady=(0, 20), anchor='w')
+
+        settings = self.engine.conversion_settings
+        
+        # 1. Draft-Wide Settings
+        d_frame = tk.LabelFrame(inner, text=" Draft Global Settings ", bg=DARK, fg=AMBER, font=FONT_HEAD, padx=10, pady=10)
+        d_frame.pack(fill='x', pady=5)
+
+        def create_entry(parent, label, val, row):
+            lbl(parent, label, bg=DARK, width=30, anchor='w').grid(row=row, column=0, padx=5, pady=2)
+            e = tk.Entry(parent, width=10)
+            e.insert(0, str(val))
+            e.grid(row=row, column=1, padx=5, pady=2)
+            return e
+
+        max_ovr_e = create_entry(d_frame, "Max Draft OVR:", settings.get('draft', {}).get('max_ovr', 83), 0)
+        pro_readiness_e = create_entry(d_frame, "Pro Readiness Boost (pts):", settings.get('draft', {}).get('pro_readiness', 2.0), 1)
+        bust_e = create_entry(d_frame, "Global Bust Intensity (higher=more):", settings.get('draft', {}).get('bust_count', 15), 2)
+        sleepers_e = create_entry(d_frame, "Sleepers Per Round (after Rd 1):", settings.get('draft', {}).get('sleepers_per_round', 2), 3)
+        busts_early_e = create_entry(d_frame, "Busts Per Round (1st 3 Rounds):", settings.get('draft', {}).get('busts_per_round_1_3', 3), 4)
+
+        # 2. Retention Rates
+        ret_frame = tk.LabelFrame(inner, text=" Retention Rates ", bg=DARK, fg=ACCENT, font=FONT_HEAD, padx=10, pady=10)
+        ret_frame.pack(fill='x', pady=5)
+        ath_e = create_entry(ret_frame, "Athletic Retention (SPD/ACC):", settings['retention']['athletic'], 0)
+        skl_e = create_entry(ret_frame, "Skill Retention (Positional):", settings['retention']['skill'], 1)
+
+        # 3. Archetype Boosts
+        bst_frame = tk.LabelFrame(inner, text=" Archetype Boosts ", bg=DARK, fg=GREEN, font=FONT_HEAD, padx=10, pady=10)
+        bst_frame.pack(fill='x', pady=5)
+        pri_e = create_entry(bst_frame, "Primary Attribute Boost:", settings['boosts']['primary'], 0)
+        sec_e = create_entry(bst_frame, "Secondary Attribute Boost:", settings['boosts']['secondary'], 1)
+        pen_e = create_entry(bst_frame, "Non-Archetype Penalty:", settings['boosts']['penalty'], 2)
+
+        # 4. Rating Nerfs
+        nerf_frame = tk.LabelFrame(inner, text=" Conversion Adjustments ", bg=DARK, fg=RED, font=FONT_HEAD, padx=10, pady=10)
+        nerf_frame.pack(fill='x', pady=5)
+        adj = settings.get('adjustments', {})
+        g_nerf_e = create_entry(nerf_frame, "Global Rating Nerf (points):", adj.get('global_nerf', 0.0), 0)
+        i_nerf_e = create_entry(nerf_frame, "User Input Nerf (points):", adj.get('input_nerf', 2.0), 1)
+
+        # 5. Fine-Grained Adjustments (UI)
+        adv_frame = tk.LabelFrame(inner, text=" Advanced Adjustments ", bg=DARK, fg=GREY, font=FONT_HEAD, padx=10, pady=10)
+        adv_frame.pack(fill='x', pady=5)
+        
+        # Tabs for Positional, Archetype, Individual
+        tabs = ttk.Notebook(adv_frame)
+        tabs.pack(fill='both', expand=True, pady=5)
+        
+        # Data storage for adjustments
+        pos_adjs = copy.deepcopy(adj.get('positional', {}))
+        arch_adjs = copy.deepcopy(adj.get('archetype', {}))
+        ind_adjs = copy.deepcopy(adj.get('individual', {}))
+
+        def create_adj_ui(parent, current_adjs, all_categories, all_attrs_func):
+            # Category selection (Position or Archetype)
+            top = tk.Frame(parent, bg=DARK)
+            top.pack(fill='x', padx=5, pady=5)
+            
+            lbl(top, "Select Category:", bg=DARK).pack(side='left', padx=5)
+            cat_var = tk.StringVar()
+            cat_combo = ttk.Combobox(top, textvariable=cat_var, values=sorted(all_categories), state='readonly')
+            cat_combo.pack(side='left', padx=5)
+            
+            attr_frame = tk.Frame(parent, bg=DARK)
+            attr_frame.pack(fill='both', expand=True, padx=5, pady=5)
+            
+            attr_entries = {} # {attr: entry}
+
+            def refresh_attrs(*args):
+                for child in attr_frame.winfo_children():
+                    child.destroy()
+                attr_entries.clear()
+                
+                cat = cat_var.get()
+                if not cat: return
+                
+                attrs = all_attrs_func(cat)
+                cat_data = current_adjs.get(cat, {})
+                
+                # Grid for attributes
+                for i, attr in enumerate(sorted(attrs)):
+                    r, c = divmod(i, 2)
+                    f = tk.Frame(attr_frame, bg=DARK)
+                    f.grid(row=r, column=c, sticky='w', padx=10, pady=2)
+                    
+                    lbl(f, f"{attr}:", bg=DARK, width=20, anchor='w', font=FONT_SMALL).pack(side='left')
+                    e = tk.Entry(f, width=5)
+                    e.insert(0, str(cat_data.get(attr, 0.0)))
+                    e.pack(side='left', padx=2)
+                    attr_entries[attr] = e
+
+            def save_current_cat():
+                cat = cat_var.get()
+                if not cat: return
+                new_vals = {}
+                for attr, e in attr_entries.items():
+                    try:
+                        val = float(e.get())
+                        if val != 0.0:
+                            new_vals[attr] = val
+                    except ValueError:
+                        pass
+                if new_vals:
+                    current_adjs[cat] = new_vals
+                elif cat in current_adjs:
+                    del current_adjs[cat]
+
+            cat_var.trace_add('write', lambda *a: (save_current_cat(), refresh_attrs(*a)))
+            if all_categories:
+                cat_combo.set(all_categories[0])
+            
+            return save_current_cat
+
+        # 5a. Positional Tab
+        pos_tab = tk.Frame(tabs, bg=DARK)
+        tabs.add(pos_tab, text=' Positional ')
+        save_pos = create_adj_ui(pos_tab, pos_adjs, list(MADDEN_ATTRIBUTES.keys()), 
+                                 lambda p: MADDEN_ATTRIBUTES.get(p, []))
+
+        # 5b. Archetype Tab
+        arch_tab = tk.Frame(tabs, bg=DARK)
+        tabs.add(arch_tab, text=' Archetype ')
+        all_archs = set()
+        for a_list in CFB_ARCHETYPES.values():
+            for a in a_list: all_archs.add(a)
+        
+        def get_arch_attrs(arch):
+            # Find which position this archetype belongs to
+            attrs = set()
+            for pos, archs in CFB_ARCHETYPES.items():
+                if arch in archs:
+                    for a in MADDEN_ATTRIBUTES.get(pos, []):
+                        attrs.add(a)
+            return list(attrs)
+            
+        save_arch = create_adj_ui(arch_tab, arch_adjs, list(all_archs), get_arch_attrs)
+
+        # 5c. Individual (Global Attribute) Tab
+        ind_tab = tk.Frame(tabs, bg=DARK)
+        tabs.add(ind_tab, text=' Global Attribute ')
+        ind_inner = tk.Frame(ind_tab, bg=DARK)
+        ind_inner.pack(fill='both', expand=True, padx=10, pady=10)
+        
+        all_unique_attrs = set()
+        for a_list in MADDEN_ATTRIBUTES.values():
+            for a in a_list: all_unique_attrs.add(a)
+        
+        ind_entries = {}
+        for i, attr in enumerate(sorted(all_unique_attrs)):
+            r, c = divmod(i, 3)
+            f = tk.Frame(ind_inner, bg=DARK)
+            f.grid(row=r, column=c, sticky='w', padx=5, pady=1)
+            lbl(f, f"{attr}:", bg=DARK, width=15, anchor='w', font=FONT_TINY).pack(side='left')
+            e = tk.Entry(f, width=4)
+            e.insert(0, str(ind_adjs.get(attr, 0.0)))
+            e.pack(side='left')
+            ind_entries[attr] = e
+
+        # 5d. OVR Formula Tab
+        ovr_tab = tk.Frame(tabs, bg=DARK)
+        tabs.add(ovr_tab, text=' OVR Formula ')
+
+        # Help / Instructions at the top
+        ovr_help = tk.LabelFrame(ovr_tab, text=" How OVR is Calculated ", bg=DARK, fg=ACCENT, font=FONT_HEAD, padx=10, pady=5)
+        ovr_help.pack(fill='x', padx=10, pady=5)
+        
+        help_text = (
+            "• Weights: Madden calculates OVR by multiplying each attribute by its weight.\n"
+            "• Highest Wins: The engine scores every archetype for a position; the highest score becomes the player's OVR.\n"
+            "• Awareness Gate: Awareness is critical. If AWR is low, it heavily drags down the final OVR regardless of other stats.\n"
+            "• Rookie Penalty: A flat -6 point penalty is applied to all rookies to reflect their lack of NFL experience.\n"
+            "• Dev Trait Caps: Final OVR is capped by development trait (Normal: 74, Star: 78, Super: 82, X-Factor: 86)."
+        )
+        lbl(ovr_help, help_text, bg=DARK, fg=WHITE, font=FONT_TINY, justify='left').pack(anchor='w')
+        
+        ovr_formulas = copy.deepcopy(settings.get('ovr_formulas', {}))
+        
+        # Re-using the logic from RookieEngine.calculate_ovr's alias normalization
+        POS_GROUPS = {
+            'QB': ['QB'],
+            'HB': ['HB'],
+            'FB': ['FB'],
+            'WR': ['WR'],
+            'TE': ['TE'],
+            'OT': ['LT', 'RT', 'OT'],
+            'G': ['LG', 'RG', 'G'],
+            'C': ['C'],
+            'DE': ['LE', 'RE', 'DE'],
+            'DT': ['DT'],
+            'OLB': ['LOLB', 'ROLB', 'WILL', 'SAM', 'OLB'],
+            'MLB': ['MIKE', 'MLB'],
+            'CB': ['CB'],
+            'FS': ['FS'],
+            'SS': ['SS'],
+            'K': ['K'],
+            'P': ['P']
+        }
+        
+        ovr_top = tk.Frame(ovr_tab, bg=DARK)
+        ovr_top.pack(fill='x', padx=5, pady=5)
+        
+        lbl(ovr_top, "Position Group:", bg=DARK).pack(side='left', padx=5)
+        ovr_pos_var = tk.StringVar()
+        ovr_pos_combo = ttk.Combobox(ovr_top, textvariable=ovr_pos_var, values=sorted(list(POS_GROUPS.keys())), state='readonly')
+        ovr_pos_combo.pack(side='left', padx=5)
+        
+        lbl(ovr_top, "Archetype:", bg=DARK).pack(side='left', padx=5)
+        ovr_arch_var = tk.StringVar()
+        ovr_arch_combo = ttk.Combobox(ovr_top, textvariable=ovr_arch_var, state='readonly')
+        ovr_arch_combo.pack(side='left', padx=5)
+        
+        ovr_weight_frame = tk.Frame(ovr_tab, bg=DARK)
+        ovr_weight_frame.pack(fill='both', expand=True, padx=5, pady=5)
+        
+        ovr_weight_entries = {}
+
+        def refresh_ovr_archs(*args):
+            pos_group = ovr_pos_var.get()
+            if not pos_group: return
+            
+            # We need the default formulas to show something if user hasn't customized
+            # I'll need to make ARCHETYPE_FORMULAS accessible.
+            # For now I will mock the list of archetypes based on position
+            dummy_engine = RookieEngine()
+            # This is a bit hacky but we need to see what archetypes exist for this pos
+            # Actually, I can just call calculate_ovr with dummy data or just look at the code.
+            # Better to have ARCHETYPE_FORMULAS as a class attribute.
+            
+            # Let's assume I'll move ARCHETYPE_FORMULAS to class level in a moment.
+            # For now, I'll just list them based on my knowledge of the file.
+            arch_map = {
+                'QB': ['Strong Arm', 'Field General QB', 'Scrambler', 'Improviser'],
+                'HB': ['Elusive Back', 'Power Back', 'Receiving Back'],
+                'FB': ['Blocking FB', 'Utility'],
+                'WR': ['Playmaker', 'Deep Threat', 'Slot', 'Route Runner'],
+                'TE': ['Vertical Threat', 'Blocking', 'Possession'],
+                'OT': ['Pass Protector', 'Power', 'Agile'],
+                'G': ['Pass Protector', 'Power', 'Agile'],
+                'C': ['Pass Protector', 'Power', 'Agile'],
+                'DE': ['Speed Rusher', 'Power Rusher', 'Run Stopper'],
+                'DT': ['Power Rusher', 'Speed Rusher', 'Nose Tackle'],
+                'OLB': ['Run Stopper', 'Coverage'],
+                'MLB': ['Field General', 'Run Stopper', 'Coverage'],
+                'CB': ['Man To Man', 'Zone CB', 'Slot'],
+                'FS': ['Run Support', 'Zone Safety', 'Hybrid'],
+                'SS': ['Run Support', 'Zone Safety', 'Hybrid'],
+                'K': ['Power', 'Accuracy'],
+                'P': ['Power', 'Accuracy']
+            }
+            
+            ovr_arch_combo['values'] = arch_map.get(pos_group, [])
+            if arch_map.get(pos_group):
+                ovr_arch_combo.set(arch_map[pos_group][0])
+
+        def refresh_ovr_weights(*args):
+            for child in ovr_weight_frame.winfo_children():
+                child.destroy()
+            ovr_weight_entries.clear()
+            
+            pos_group = ovr_pos_var.get()
+            arch = ovr_arch_var.get()
+            if not pos_group or not arch: return
+            
+            # Get current custom or default weights
+            custom_pos = ovr_formulas.get(pos_group, {})
+            custom_arch = custom_pos.get(arch, {})
+            
+            # If not in custom, we should ideally show defaults.
+            # I will move ARCHETYPE_FORMULAS to class level to make this easy.
+            defaults = RookieEngine.ARCHETYPE_FORMULAS.get(pos_group, {}).get(arch, {})
+            display_weights = custom_arch if custom_arch else defaults
+            
+            # Grid for weights
+            all_attrs = sorted(list(set(list(display_weights.keys()) + MADDEN_ATTRIBUTES.get(pos_group, []))))
+            
+            for i, attr in enumerate(all_attrs):
+                # Only show attributes that HAVE a weight or are common for the position
+                weight = display_weights.get(attr, 0)
+                if weight == 0 and attr not in display_weights:
+                    continue
+                    
+                r, c = divmod(len(ovr_weight_entries), 3)
+                f = tk.Frame(ovr_weight_frame, bg=DARK)
+                f.grid(row=r, column=c, sticky='w', padx=10, pady=2)
+                
+                lbl(f, f"{attr}:", bg=DARK, width=15, anchor='w', font=FONT_TINY).pack(side='left')
+                e = tk.Entry(f, width=4)
+                e.insert(0, str(weight))
+                e.pack(side='left', padx=2)
+                ovr_weight_entries[attr] = e
+
+        def save_current_ovr():
+            pos_group = ovr_pos_var.get()
+            arch = ovr_arch_var.get()
+            if not pos_group or not arch: return
+            
+            new_weights = {}
+            for attr, e in ovr_weight_entries.items():
+                try:
+                    val = int(e.get())
+                    if val > 0:
+                        new_weights[attr] = val
+                except ValueError: pass
+            
+            if new_weights:
+                if pos_group not in ovr_formulas: ovr_formulas[pos_group] = {}
+                ovr_formulas[pos_group][arch] = new_weights
+        
+        ovr_pos_var.trace_add('write', refresh_ovr_archs)
+        ovr_arch_var.trace_add('write', lambda *a: (save_current_ovr(), refresh_ovr_weights(*a)))
+        
+        ovr_pos_combo.set('QB')
+
+        def save_settings():
+            try:
+                save_pos()
+                save_arch()
+                save_current_ovr()
+                
+                s = self.engine.conversion_settings
+                s['draft']['max_ovr'] = int(max_ovr_e.get())
+                s['draft']['pro_readiness'] = float(pro_readiness_e.get())
+                s['draft']['bust_count'] = int(bust_e.get())
+                s['draft']['sleepers_per_round'] = int(sleepers_e.get())
+                s['draft']['busts_per_round_1_3'] = int(busts_early_e.get())
+                s['retention']['athletic'] = float(ath_e.get())
+                s['retention']['skill'] = float(skl_e.get())
+                s['boosts']['primary'] = int(pri_e.get())
+                s['boosts']['secondary'] = int(sec_e.get())
+                s['boosts']['penalty'] = int(pen_e.get())
+                
+                s['adjustments']['global_nerf'] = float(g_nerf_e.get())
+                s['adjustments']['input_nerf'] = float(i_nerf_e.get())
+                
+                s['adjustments']['positional'] = pos_adjs
+                s['adjustments']['archetype'] = arch_adjs
+                
+                new_ind = {}
+                for attr, e in ind_entries.items():
+                    try:
+                        val = float(e.get())
+                        if val != 0.0: new_ind[attr] = val
+                    except ValueError: pass
+                s['adjustments']['individual'] = new_ind
+                s['ovr_formulas'] = ovr_formulas
+                
+                self._save_config()
+                messagebox.showinfo("Success", "Settings saved!")
+            except Exception as e:
+                messagebox.showerror("Error", f"Failed to save: {e}")
+
+        def regen_class():
+            if not self.db_path:
+                messagebox.showwarning("Warning", "No database loaded.")
+                return
+            
+            confirm = messagebox.askyesno("Confirm Regen", 
+                "This will regenerate ALL converted ratings for the current year based on these new settings and learned data.\n\nContinue?")
+            if not confirm: return
+            
+            save_settings()
+            
+            try:
+                year = self.year_var.get()
+                players = self.db.get_class(year)
+                if not players:
+                    messagebox.showinfo("Info", "No players found for this year.")
+                    return
+                
+                count = 0
+                used_picks = [] # Reset picks during regen for better assignment?
+                
+                # We pass None for used_picks to not conflict with itself if we were just updating
+                
+                # Use current pick if it's already assigned and we want to keep it?
+                # The user might want to regen just ratings. 
+                # Let's keep the existing pick if it exists to avoid scrambling the draft board.
+                
+                for p in players:
+                    raw_json = p.get('raw_json')
+                    if not raw_json: continue
+                    raw = json.loads(raw_json)
+                    raw['id'] = p['id']
+                    
+                    # Force manual pick to keep existing draft order during regen
+                    manual_pick = p.get('pick_number', 0)
+                    
+                    converted = self.engine.convert_player(raw, used_picks=None)
+                    converted['pick_number'] = manual_pick # Keep the old pick
+                    
+                    self.db.update_player(p['id'], converted)
+                    count += 1
+                
+                messagebox.showinfo("Success", f"Regenerated {count} players successfully!")
+                self.show_roster()
+            except Exception as e:
+                messagebox.showerror("Error", f"Regen failed: {e}")
+                traceback.print_exc()
+
+        btn_frame = tk.Frame(inner, bg=DARK)
+        btn_frame.pack(pady=20)
+
+        btn(btn_frame, "💾 Save Settings", save_settings, bg='#28a745', fg='#000000', width=20).pack(side='left', padx=5)
+        btn(btn_frame, "🔄 Regen Draft Class", regen_class, bg=AMBER, fg='#000000', width=20).pack(side='left', padx=5)
+        btn(inner, "↩ Back to Roster", self.show_roster, width=20).pack(pady=5)
 
 
 # =============================================================================
