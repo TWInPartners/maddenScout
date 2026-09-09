@@ -1180,10 +1180,10 @@ class RookieEngine:
     # Pro Tax: athletic vs positional attribute scaling
     # is_athletic=True means speed/acc/agi/str/jumping (retained more)
     # is_athletic=False means positional skills (taxed more heavily)
-    ATHLETIC_RETENTION  = 0.95   # base for speed/agility/strength type stats
-    SKILL_RETENTION     = 0.85   # base for positional skills (QB accuracy, coverage, etc.)
-    ELITE_SPEED_FLOOR   = 0.97   # if college speed ≥ 95, use this as minimum retention
-    SKILL_ELITE_BOOST   = 0.07   # extra retention for elite (96+) positional skills
+    ATHLETIC_RETENTION  = 0.98   # base for speed/agility/strength type stats
+    SKILL_RETENTION     = 0.90   # base for positional skills (QB accuracy, coverage, etc.)
+    ELITE_SPEED_FLOOR   = 0.98   # if college speed ≥ 95, use this as minimum retention
+    SKILL_ELITE_BOOST   = 0.08   # extra retention for elite (96+) positional skills
 
     def __init__(self, db=None):
         self.db = db
@@ -1191,8 +1191,8 @@ class RookieEngine:
         # New configurable conversion settings
         self.conversion_settings = {
             'retention': {
-                'athletic': 0.95,
-                'skill': 0.85
+                'athletic': 0.98,
+                'skill': 0.90
             },
             'boosts': {
                 'primary': 8,
@@ -1200,14 +1200,15 @@ class RookieEngine:
                 'penalty': -6
             },
             'draft': {
-                'max_ovr': 83,
+                'max_ovr': 89,
                 'bust_count': 15,
                 'sleepers_per_round': 2,
-                'busts_per_round_1_3': 3
+                'busts_per_round_1_3': 3,
+                'pro_readiness': 3.5
             },
             'adjustments': {
                 'global_nerf': 0.0,    # Flat points subtracted from ALL converted ratings
-                'input_nerf': 2.0,     # Flat points subtracted from ratings entered by user
+                'input_nerf': 1.0,     # Flat points subtracted from ratings entered by user
                 'positional': {},      # e.g. {'QB': {'Throw Power': 2}}
                 'archetype': {},       # e.g. {'Strong Arm': {'Deep Acc': 3}}
                 'individual': {}       # e.g. {'Speed': -1}
@@ -1220,24 +1221,29 @@ class RookieEngine:
         # Ensure draft config exists for safe access elsewhere
         if 'draft' not in self.conversion_settings:
             self.conversion_settings['draft'] = {
-                'max_ovr': 83, 
+                'max_ovr': 89, 
                 'bust_count': 15,
                 'sleepers_per_round': 2,
                 'busts_per_round_1_3': 3,
-                'pro_readiness': 2.0
+                'pro_readiness': 3.5
             }
         else:
+            if 'max_ovr' not in self.conversion_settings['draft'] or self.conversion_settings['draft']['max_ovr'] < 89:
+                self.conversion_settings['draft']['max_ovr'] = 89
             if 'sleepers_per_round' not in self.conversion_settings['draft']:
                 self.conversion_settings['draft']['sleepers_per_round'] = 2
             if 'busts_per_round_1_3' not in self.conversion_settings['draft']:
                 self.conversion_settings['draft']['busts_per_round_1_3'] = 3
-            if 'pro_readiness' not in self.conversion_settings['draft']:
-                self.conversion_settings['draft']['pro_readiness'] = 2.0
+            if 'pro_readiness' not in self.conversion_settings['draft'] or self.conversion_settings['draft']['pro_readiness'] < 3.5:
+                self.conversion_settings['draft']['pro_readiness'] = 3.5
         if 'adjustments' not in self.conversion_settings:
             self.conversion_settings['adjustments'] = {
-                'global_nerf': 0.0, 'input_nerf': 2.0, 
+                'global_nerf': 0.0, 'input_nerf': 1.0, 
                 'positional': {}, 'archetype': {}, 'individual': {}
             }
+        else:
+            if 'input_nerf' not in self.conversion_settings['adjustments']:
+                self.conversion_settings['adjustments']['input_nerf'] = 1.0
         if 'ovr_formulas' not in self.conversion_settings:
             self.conversion_settings['ovr_formulas'] = {}
 
@@ -1998,10 +2004,10 @@ class RookieEngine:
                 if attr not in OVR_EXCLUDED
             )
 
-            # AWR gating multiplier: 1.0 at AWR=99, ~0.15 at AWR=1
+            # AWR gating multiplier: 1.0 at AWR=99, ~0.25 at AWR=1
             # This models the 'drop to floor' behaviour for low AWR
             awr_val = attrs.get('Awareness', 50)
-            awr_multiplier = 0.15 + 0.85 * (awr_val / 99.0)
+            awr_multiplier = 0.25 + 0.75 * (awr_val / 99.0)
             gated = raw_score * awr_multiplier
 
             return gated
@@ -2010,11 +2016,11 @@ class RookieEngine:
         best_raw = max(_score_archetype(w) for w in formulas.values())
 
         # Rookie adjustment: rookies haven't translated college skills yet
-        best_raw -= 6
+        best_raw -= 4
 
         # Dev trait caps the initial rookie OVR ceiling
-        caps = {'Normal': 74, 'Star': 78, 'Superstar': 82, 'X-Factor': 86}
-        cap = caps.get(dev_trait, 73)
+        caps = {'Normal': 76, 'Star': 80, 'Superstar': 84, 'X-Factor': 89}
+        cap = caps.get(dev_trait, 75)
 
         # Visible clamp: 12 floor (engine minimum), cap ceiling
         final_ovr = max(12, min(int(best_raw), cap))
@@ -4106,6 +4112,8 @@ class App(tk.Tk):
         
         help_text = (
             "• Weights: Madden calculates OVR by multiplying each attribute by its weight.\n"
+            "• Example: If 'Speed' has a weight of 0.20 and a player has 90 Speed, it contributes 18 points (90 x 0.20) to the OVR.\n"
+            "• Weight Range: Most weights fall between 0.05 (minor) and 0.40 (critical). The sum of weights usually exceeds 1.0.\n"
             "• Highest Wins: The engine scores every archetype for a position; the highest score becomes the player's OVR.\n"
             "• Awareness Gate: Awareness is critical. If AWR is low, it heavily drags down the final OVR regardless of other stats.\n"
             "• Rookie Penalty: A flat -6 point penalty is applied to all rookies to reflect their lack of NFL experience.\n"

@@ -4,7 +4,7 @@
     <option name="autoReloadType" value="SELECTIVE" />
   </component>
   <component name="ChangeListManager">
-    <list default="true" id="6a883408-d8e5-4d22-99e3-df61339e1249" name="Changes" comment="Updated archetypes and position-specific logic with refined attributes and mapping adjustments. Enhanced feedback learning for attribute predictions.">
+    <list default="true" id="6a883408-d8e5-4d22-99e3-df61339e1249" name="Changes" comment="Enhanced draft logic with configurable settings for retention, adjustments, archetype formulas, and draft outcomes. Improved attribute conversion accuracy and added support for user-defined constraints.">
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/main.py" beforeDir="false" afterPath="$PROJECT_DIR$/main.py" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/scout_config.json" beforeDir="false" afterPath="$PROJECT_DIR$/scout_config.json" afterDir="false" />
@@ -198,7 +198,15 @@
       <option name="project" value="LOCAL" />
       <updated>1786818870982</updated>
     </task>
-    <option name="localTasksCounter" value="10" />
+    <task id="LOCAL-00010" summary="Enhanced draft logic with configurable settings for retention, adjustments, archetype formulas, and draft outcomes. Improved attribute conversion accuracy and added support for user-defined constraints.">
+      <option name="closed" value="true" />
+      <created>1786916563717</created>
+      <option name="number" value="00010" />
+      <option name="presentableId" value="LOCAL-00010" />
+      <option name="project" value="LOCAL" />
+      <updated>1786916563717</updated>
+    </task>
+    <option name="localTasksCounter" value="11" />
     <servers />
   </component>
   <component name="TypeScriptGeneratedFilesManager">
@@ -254,7 +262,8 @@
     <MESSAGE value="stable version" />
     <MESSAGE value="Added learned offsets and feedback functionality for refining attribute projections, updated Madden archetype mappings, and enhanced attribute handling across archetypes." />
     <MESSAGE value="Updated archetypes and position-specific logic with refined attributes and mapping adjustments. Enhanced feedback learning for attribute predictions." />
-    <option name="LAST_COMMIT_MESSAGE" value="Updated archetypes and position-specific logic with refined attributes and mapping adjustments. Enhanced feedback learning for attribute predictions." />
+    <MESSAGE value="Enhanced draft logic with configurable settings for retention, adjustments, archetype formulas, and draft outcomes. Improved attribute conversion accuracy and added support for user-defined constraints." />
+    <option name="LAST_COMMIT_MESSAGE" value="Enhanced draft logic with configurable settings for retention, adjustments, archetype formulas, and draft outcomes. Improved attribute conversion accuracy and added support for user-defined constraints." />
   </component>
   <component name="com.intellij.coverage.CoverageDataManagerImpl">
     <SUITE FILE_PATH="coverage/Madden_Draft_Class_Converter$main.coverage" NAME="main Coverage Results" MODIFIED="1779398810710" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="false" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="$PROJECT_DIR$" />

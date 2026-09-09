@@ -1,10 +1,10 @@
 {
     "last_db": "C:/Users/Admin/PycharmProjects/PythonProject/Madden Draft Class Converter/madden_draft_v18.db",
-    "last_year": "2029",
+    "last_year": "2030",
     "conversion_settings": {
         "retention": {
-            "athletic": 0.95,
-            "skill": 0.85
+            "athletic": 0.98,
+            "skill": 0.9
         },
         "boosts": {
             "primary": 8,
@@ -12,15 +12,15 @@
             "penalty": -6
         },
         "draft": {
-            "max_ovr": 83,
+            "max_ovr": 89,
             "bust_count": 15,
             "sleepers_per_round": 2,
             "busts_per_round_1_3": 3,
-            "pro_readiness": 2.0
+            "pro_readiness": 3.5
         },
         "adjustments": {
             "global_nerf": 0.0,
-            "input_nerf": 2.0,
+            "input_nerf": 1.0,
             "positional": {},
             "archetype": {},
             "individual": {}
