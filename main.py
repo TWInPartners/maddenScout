@@ -1251,23 +1251,23 @@ class RookieEngine:
         if self.db:
             self.learned_offsets = self.db.get_learned_weights()
 
-    def learn_from_feedback(self, pos, actual_ovr, actual_attrs, player_data):
+    def learn_from_feedback(self, pos, actual_attrs, player_data, actual_archetype_ovrs=None):
         if pos not in self.learned_offsets:
             self.learned_offsets[pos] = {}
         
         predicted_attrs = json.loads(player_data.get('attrs_json', '{}'))
         player_id = player_data.get('id')
+        dev_trait = player_data.get('dev_trait', 'Normal')
         
+        # 1. Learn from individual attributes
         for attr, actual_val in actual_attrs.items():
             pred_val = predicted_attrs.get(attr, 60)
             
-            # 1. Save to raw history for long-term data collection
+            # Save to raw history for long-term data collection
             if self.db:
                 self.db.add_feedback_entry(player_id, pos, attr, pred_val, actual_val)
             
-            # 2. Update the living offset
-            # We use all history for a more consistent average if available, 
-            # otherwise fall back to moving average
+            # Update the living offset
             if self.db:
                 history = self.db.get_feedback_history(pos, attr)
                 if history:
@@ -1281,6 +1281,55 @@ class RookieEngine:
                 diff = actual_val - pred_val
                 current_offset = self.learned_offsets[pos].get(attr, 0.0)
                 self.learned_offsets[pos][attr] = current_offset + (diff * 0.2)
+
+        # 2. Save archetype OVR feedback if provided
+        if actual_archetype_ovrs and self.db:
+            # We need to calculate what our engine predicts for each archetype
+            # using the attributes we converted (predicted_attrs)
+            norm = pos
+            for alias, base in [
+                ('LE', 'DE'), ('RE', 'DE'), ('LOLB', 'OLB'), ('ROLB', 'OLB'),
+                ('WILL', 'OLB'), ('SAM', 'OLB'), ('MIKE', 'MLB'),
+            ]:
+                if pos == alias:
+                    norm = base
+                    break
+
+            formulas = self.ARCHETYPE_FORMULAS.get(norm, {})
+            
+            for arch_name, actual_ovr in actual_archetype_ovrs.items():
+                weights = formulas.get(arch_name)
+                if not weights:
+                    continue
+                
+                # Calculate predicted OVR for this specific archetype
+                pred_ovr = self._calculate_single_archetype_ovr(predicted_attrs, weights, dev_trait)
+                
+                self.db.add_archetype_ovr_feedback(player_id, pos, arch_name, pred_ovr, actual_ovr)
+
+    def _calculate_single_archetype_ovr(self, attrs, weights, dev_trait):
+        """Helper to calculate OVR for a specific archetype without taking the max."""
+        OVR_EXCLUDED = {'Injury', 'Toughness', 'Stamina'}
+        
+        total_w = sum(weights.values())
+        raw_score = sum(
+            attrs.get(attr, 50) * (w / total_w)
+            for attr, w in weights.items()
+            if attr not in OVR_EXCLUDED
+        )
+
+        awr_val = attrs.get('Awareness', 50)
+        awr_multiplier = 0.25 + 0.75 * (awr_val / 99.0)
+        gated = raw_score * awr_multiplier
+        
+        # Rookie adjustment
+        gated -= 4
+        
+        # Dev trait cap
+        caps = {'Normal': 76, 'Star': 80, 'Superstar': 84, 'X-Factor': 89}
+        cap = caps.get(dev_trait, 75)
+        
+        return max(12, min(int(gated), cap))
 
     def determine_draft_outcome(self, proj_round, draft_rank=0):
         probs = copy.deepcopy(self.OUTCOME_PROBS.get(proj_round, self.OUTCOME_PROBS['UDFA']))
@@ -2328,6 +2377,17 @@ class DraftDB:
                                     actual_val INTEGER,
                                     timestamp DATETIME DEFAULT CURRENT_TIMESTAMP
                                 );
+
+                                CREATE TABLE IF NOT EXISTS archetype_ovr_feedback
+                                (
+                                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                                    player_id INTEGER,
+                                    pos TEXT NOT NULL,
+                                    archetype TEXT NOT NULL,
+                                    predicted_ovr INTEGER,
+                                    actual_ovr INTEGER,
+                                    timestamp DATETIME DEFAULT CURRENT_TIMESTAMP
+                                );
                                 """)
         # Migrate existing databases by adding missing columns
         for col, definition in [
@@ -2377,6 +2437,13 @@ class DraftDB:
             INSERT INTO feedback_history (player_id, pos, attr_name, predicted_val, actual_val)
             VALUES (?, ?, ?, ?, ?)
         """, (player_id, pos, attr_name, pred, actual))
+        self.conn.commit()
+
+    def add_archetype_ovr_feedback(self, player_id, pos, archetype, pred, actual):
+        self.conn.execute("""
+            INSERT INTO archetype_ovr_feedback (player_id, pos, archetype, predicted_ovr, actual_ovr)
+            VALUES (?, ?, ?, ?, ?)
+        """, (player_id, pos, archetype, pred, actual))
         self.conn.commit()
 
     def get_feedback_history(self, pos=None, attr_name=None):
@@ -3469,51 +3536,87 @@ class App(tk.Tk):
             return
 
         pos = player['pos']
+        # Resolve normalized position for archetypes
+        norm = pos
+        for alias, base in [
+            ('LE', 'DE'), ('RE', 'DE'), ('LOLB', 'OLB'), ('ROLB', 'OLB'),
+            ('WILL', 'OLB'), ('SAM', 'OLB'), ('MIKE', 'MLB'),
+        ]:
+            if pos == alias:
+                norm = base
+                break
+
+        # Get archetypes for this position
+        formulas = RookieEngine.ARCHETYPE_FORMULAS.get(norm, {})
+        archetypes = list(formulas.keys())
+        
         # Get ALL attributes for the position from MADDEN_ATTRIBUTES
         attrs_to_ask = MADDEN_ATTRIBUTES.get(pos, MADDEN_ATTRIBUTES.get('HB'))
         
-        # Add OVR at the start
         dialog = tk.Toplevel(self)
         dialog.title(f"Feedback: {player['name']} ({pos})")
-        dialog.geometry("500x700")
+        dialog.geometry("500x800")
         dialog.configure(bg=DARK)
         dialog.transient(self)
         dialog.grab_set()
 
         lbl(dialog, f"Enter Actual Madden Ratings for {player['name']}", font=FONT_HEAD).pack(pady=10)
         
-        # Make the form scrollable because there are many ratings
         sf = ScrollableFrame(dialog, bg=DARK)
         sf.pack(padx=20, pady=10, fill='both', expand=True)
         form = sf.inner
 
-        entries = {}
+        arch_entries = {}
+        row = 0
         
-        # OVR entry
-        tk.Label(form, text="Actual OVR:", bg=DARK, fg=WHITE, font=FONT_BODY).grid(row=0, column=0, sticky='e', pady=5)
-        ovr_ent = ttk.Entry(form, width=10)
-        ovr_ent.grid(row=0, column=1, sticky='w', padx=10, pady=5)
-        ovr_ent.insert(0, str(player['ovr']))
+        # Archetype OVRs
+        if archetypes:
+            lbl(form, "Actual Archetype Overalls:", font=FONT_BODY, fg=ACCENT).grid(row=row, column=0, columnspan=2, sticky='w', pady=(10, 5))
+            row += 1
+            
+            predicted_attrs = json.loads(player.get('attrs_json', '{}'))
+            dev_trait = player.get('dev_trait', 'Normal')
+            
+            for arch in archetypes:
+                tk.Label(form, text=f"{arch} OVR:", bg=DARK, fg=WHITE, font=FONT_BODY).grid(row=row, column=0, sticky='e', pady=5)
+                ent = ttk.Entry(form, width=10)
+                ent.grid(row=row, column=1, sticky='w', padx=10, pady=5)
+                
+                # Pre-fill with engine's prediction for this specific archetype
+                weights = formulas.get(arch)
+                pred_arch_ovr = self.engine._calculate_single_archetype_ovr(predicted_attrs, weights, dev_trait)
+                ent.insert(0, str(pred_arch_ovr))
+                
+                arch_entries[arch] = ent
+                row += 1
 
+        # Individual Attributes
+        lbl(form, "Actual Individual Attributes:", font=FONT_BODY, fg=ACCENT).grid(row=row, column=0, columnspan=2, sticky='w', pady=(15, 5))
+        row += 1
+        
+        attr_entries = {}
         predicted = json.loads(player.get('attrs_json', '{}'))
 
-        for i, attr in enumerate(attrs_to_ask):
-            tk.Label(form, text=f"{attr}:", bg=DARK, fg=WHITE, font=FONT_BODY).grid(row=i+1, column=0, sticky='e', pady=5)
+        for attr in attrs_to_ask:
+            tk.Label(form, text=f"{attr}:", bg=DARK, fg=WHITE, font=FONT_BODY).grid(row=row, column=0, sticky='e', pady=5)
             ent = ttk.Entry(form, width=10)
-            ent.grid(row=i+1, column=1, sticky='w', padx=10, pady=5)
+            ent.grid(row=row, column=1, sticky='w', padx=10, pady=5)
             
-            # Pre-fill with predicted value
             ent.insert(0, str(predicted.get(attr, 70)))
-            entries[attr] = ent
+            attr_entries[attr] = ent
+            row += 1
 
         def save_feedback():
             try:
-                actual_ovr = int(ovr_ent.get())
                 actual_attrs = {}
-                for attr, ent in entries.items():
+                for attr, ent in attr_entries.items():
                     actual_attrs[attr] = int(ent.get())
                 
-                self.engine.learn_from_feedback(pos, actual_ovr, actual_attrs, player)
+                actual_arch_ovrs = {}
+                for arch, ent in arch_entries.items():
+                    actual_arch_ovrs[arch] = int(ent.get())
+                
+                self.engine.learn_from_feedback(pos, actual_attrs, player, actual_arch_ovrs)
                 self.db.save_learned_weights(pos, self.engine.learned_offsets[pos])
                 
                 messagebox.showinfo("Success", "Feedback saved! The converter will now be more accurate for this position.")
