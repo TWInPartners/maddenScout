@@ -1,6 +1,8 @@
 {
     "last_db": "C:/Users/Admin/PycharmProjects/PythonProject/Madden Draft Class Converter/madden_draft_v18.db",
     "last_year": "2030",
+    "madden_version": "Madden 27",
+    "cfb_version": "CFB 27",
     "conversion_settings": {
         "retention": {
             "athletic": 0.98,

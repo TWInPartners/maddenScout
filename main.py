@@ -26,6 +26,28 @@ except ImportError:
 
 DB_NAME = "madden_draft_v18.db"
 
+# --- AWARDS LIST ---
+NATIONAL_AWARDS = [
+    "Heisman Memorial Trophy",
+    "Maxwell Award",
+    "Walter Camp Player of the Year",
+    "Bronko Nagurski Trophy",
+    "Chuck Bednarik Award",
+    "Davey O'Brien Award",
+    "Doak Walker Award",
+    "Fred Biletnikoff Award",
+    "John Mackey Award",
+    "Outland Trophy",
+    "Dave Rimington Trophy",
+    "Lou Groza Award",
+    "Ray Guy Award",
+    "Jim Thorpe Award",
+    "Butkus Award",
+    "Jet Award",
+    "1st Team All-American",
+    "2nd Team All-American"
+]
+
 # --- CFB 26 KEY ATTRIBUTES PER POSITION (what the user inputs) ---
 # These are the attributes shown on the player card in CFB 26
 CFB_INPUT_ATTRIBUTES = {
@@ -1185,8 +1207,10 @@ class RookieEngine:
     ELITE_SPEED_FLOOR   = 0.98   # if college speed ≥ 95, use this as minimum retention
     SKILL_ELITE_BOOST   = 0.08   # extra retention for elite (96+) positional skills
 
-    def __init__(self, db=None):
+    def __init__(self, db=None, madden_version='Madden 26', cfb_version='CFB 26'):
         self.db = db
+        self.madden_version = madden_version
+        self.cfb_version = cfb_version
         self.learned_offsets = {}
         # New configurable conversion settings
         self.conversion_settings = {
@@ -1249,9 +1273,12 @@ class RookieEngine:
 
     def _load_learned_weights(self):
         if self.db:
+            # Note: Weights are currently stored in a shared table 'learned_weights'.
+            # If they become version-specific, they should be queried with game_version too.
+            # For now, we continue to load all global learned offsets.
             self.learned_offsets = self.db.get_learned_weights()
 
-    def learn_from_feedback(self, pos, actual_attrs, player_data, actual_archetype_ovrs=None):
+    def learn_from_feedback(self, pos, actual_attrs, player_data, actual_archetype_ovrs=None, version='Madden 26'):
         if pos not in self.learned_offsets:
             self.learned_offsets[pos] = {}
         
@@ -1265,11 +1292,11 @@ class RookieEngine:
             
             # Save to raw history for long-term data collection
             if self.db:
-                self.db.add_feedback_entry(player_id, pos, attr, pred_val, actual_val)
+                self.db.add_feedback_entry(player_id, pos, attr, pred_val, actual_val, version)
             
             # Update the living offset
             if self.db:
-                history = self.db.get_feedback_history(pos, attr)
+                history = self.db.get_feedback_history(pos, attr, version)
                 if history:
                     diffs = [h['actual_val'] - h['predicted_val'] for h in history]
                     self.learned_offsets[pos][attr] = sum(diffs) / len(diffs)
@@ -1305,7 +1332,7 @@ class RookieEngine:
                 # Calculate predicted OVR for this specific archetype
                 pred_ovr = self._calculate_single_archetype_ovr(predicted_attrs, weights, dev_trait)
                 
-                self.db.add_archetype_ovr_feedback(player_id, pos, arch_name, pred_ovr, actual_ovr)
+                self.db.add_archetype_ovr_feedback(player_id, pos, arch_name, pred_ovr, actual_ovr, version)
 
     def _calculate_single_archetype_ovr(self, attrs, weights, dev_trait):
         """Helper to calculate OVR for a specific archetype without taking the max."""
@@ -2078,13 +2105,31 @@ class RookieEngine:
         max_ovr_limit = self.conversion_settings.get('draft', {}).get('max_ovr', 99)
         return min(final_ovr, max_ovr_limit)
 
-    def get_school_boost(self, school, proj_round):
+    def get_school_boost(self, school, proj_round, conference=None):
         """
-        Returns a draft position modifier based on school prestige.
+        Returns a draft position modifier based on school or conference prestige.
         Positive = pick number moved earlier (lower number).
         Also includes a random wild-card so G5 players can slip through as gems.
         """
-        base_boost = SCHOOL_DRAFT_BOOST.get(school, 0.0)
+        # 1. Try Conference boost from settings
+        conf_prestige = self.conversion_settings.get('conferences', {})
+        conf_boost = 0.0
+        if conference and conference in conf_prestige:
+            conf_boost = float(conf_prestige[conference])
+        
+        # 2. Try School boost
+        school_boost = SCHOOL_DRAFT_BOOST.get(school, 0.0)
+        
+        # Use whichever is stronger, or combine?
+        # Let's say conference is the baseline, school is a specific modifier.
+        # But if conference is missing, we use school as proxy (current behavior).
+        if conference and conference in conf_prestige:
+            base_boost = conf_boost
+            # Small school bonus/penalty within conference? 
+            # For now, let's just use the max of them to avoid double-counting if school boost was already high
+            base_boost = max(conf_boost, school_boost)
+        else:
+            base_boost = school_boost
 
         # Wild-card: any player has a small chance to defy school bias
         # (hidden gem from small school or bust from big school)
@@ -2100,13 +2145,14 @@ class RookieEngine:
         scale = round_scale.get(proj_round, 0.3)
         return base_boost * scale
 
-    def assign_pick_number(self, proj_round, outcome, school, pos, ovr, used_picks, manual_pick=0):
+    def assign_pick_number(self, proj_round, outcome, school, pos, ovr, used_picks, manual_pick=0, awards=None, stats=None, conference=None):
         """
         Assign a pick number within the round based on:
           - OVR rating (higher OVR → earlier picks)
           - Position value (premium positions draft earlier)
           - Outcome tag (GENERATIONAL → top of round, BUST → bottom)
-          - School prestige
+          - School & Conference prestige
+          - Awards and Stats (National award, All-American, etc.)
           - Randomness within tier
 
         Returns a pick number that makes realistic NFL sense.
@@ -2161,6 +2207,70 @@ class RookieEngine:
             # Below-average prospect: bottom 75%+
             percentile = 0.95
 
+        # ---- AWARDS & STATS MODIFIER ----
+        if awards:
+            if awards.get('national_award'): percentile -= 0.15
+            if awards.get('all_american'): percentile -= 0.10
+            if awards.get('conference_award'): percentile -= 0.05
+            
+            # Additional boost for specific award names
+            nat_names_raw = awards.get('national_names', '')
+            if isinstance(nat_names_raw, list):
+                nat_names_list = [n.lower() for n in nat_names_raw]
+            else:
+                nat_names_list = [nat_names_raw.lower()] if nat_names_raw else []
+
+            for nat_names in nat_names_list:
+                if 'heisman' in nat_names: percentile -= 0.15
+                elif 'maxwell' in nat_names: percentile -= 0.12
+                elif 'walter camp' in nat_names: percentile -= 0.12
+                elif any(x in nat_names for x in ['nagurski', 'bednarik', 'thorpe', 'butkus']): percentile -= 0.10
+                elif any(x in nat_names for x in ['o\'brien', 'walker', 'biletnikoff', 'mackey', 'outland', 'rimington']): percentile -= 0.08
+                elif any(x in nat_names for x in ['groza', 'guy', 'jet']): percentile -= 0.05
+                elif '1st team' in nat_names: percentile -= 0.08
+                elif '2nd team' in nat_names: percentile -= 0.04
+                elif any(x in nat_names for x in ['award', 'trophy']): percentile -= 0.05
+        
+        if stats:
+            # Calculate a generic "stat score" based on position
+            stat_boost = 0
+            def to_int(v):
+                try: 
+                    if isinstance(v, dict): return int(v.get('val') or 0)
+                    return int(v or 0)
+                except: return 0
+
+            # Get stat value and whether it's career
+            def get_stat_info(key):
+                s = stats.get(key)
+                if isinstance(s, dict):
+                    return to_int(s.get('val')), s.get('is_career', False)
+                return to_int(s), False
+
+            if pos == 'QB':
+                yds, y_career = get_stat_info('pass_yds')
+                tds, t_career = get_stat_info('pass_tds')
+                # Thresholds: Season (4000/40), Career (10000/80)
+                if (not y_career and yds > 4000) or (y_career and yds > 10000): stat_boost += 0.05
+                if (not t_career and tds > 40) or (t_career and tds > 80): stat_boost += 0.05
+            elif pos in ['HB', 'FB']:
+                yds, y_career = get_stat_info('rush_yds')
+                tds, t_career = get_stat_info('rush_tds')
+                if (not y_career and yds > 1500) or (y_career and yds > 4000): stat_boost += 0.08
+            elif pos in ['WR', 'TE']:
+                yds, y_career = get_stat_info('rec_yds')
+                tds, t_career = get_stat_info('rec_tds')
+                if (not y_career and yds > 1200) or (y_career and yds > 3000): stat_boost += 0.08
+            else: # Defensive
+                tkl, t_career = get_stat_info('tackles')
+                sck, s_career = get_stat_info('sacks')
+                intc, i_career = get_stat_info('def_int')
+                if (not t_career and tkl > 100) or (t_career and tkl > 300): stat_boost += 0.04
+                if (not s_career and sck > 10) or (s_career and sck > 25): stat_boost += 0.06
+                if (not i_career and intc > 5) or (i_career and intc > 12): stat_boost += 0.06
+            
+            percentile -= stat_boost
+
         # ---- OUTCOME TAG MODIFIER ----
         # Adjust percentile based on outcome tag
         outcome_shift = {
@@ -2173,10 +2283,10 @@ class RookieEngine:
         percentile += outcome_shift.get(outcome, 0.0)
         percentile = max(0.0, min(1.0, percentile))
 
-        # ---- SCHOOL PRESTIGE BOOST ----
-        # Elite schools can push prospects slightly earlier in round
-        school_boost = self.get_school_boost(school, proj_round)
-        school_shift = school_boost * 0.12  # Each boost point = ~12% shift up
+        # ---- SCHOOL & CONFERENCE PRESTIGE BOOST ----
+        # Elite schools or conferences can push prospects slightly earlier in round
+        prestige_boost = self.get_school_boost(school, proj_round, conference)
+        school_shift = prestige_boost * 0.12  # Each boost point = ~12% shift up
         percentile -= school_shift
         percentile = max(0.0, min(1.0, percentile))
 
@@ -2225,6 +2335,7 @@ class RookieEngine:
         proj_round = raw.get('proj_round', 'UDFA')
         college_ovr = int(raw.get('college_ovr', 70))
         school = raw.get('school', '')
+        conference = raw.get('conference', '')
         cfb_arch = raw.get('cfb_archetype', 'Balanced')
         madden_arch_raw = CFB_TO_MADDEN_ARCHETYPE.get(cfb_arch, 'Balanced')
         if isinstance(madden_arch_raw, list):
@@ -2265,7 +2376,7 @@ class RookieEngine:
 
         ovr = self.calculate_ovr(pos, madden_attrs, dev)
         manual_pick = raw.get('pick_number', 0)
-        pick = self.assign_pick_number(proj_round, outcome, school, pos, ovr, used_picks, manual_pick)
+        pick = self.assign_pick_number(proj_round, outcome, school, pos, ovr, used_picks, manual_pick, raw.get('awards'), raw.get('stats'), conference)
 
         # Build abbreviated attribute block (SPD, ACC, AGI, COD, ...)
         abbrev_attrs = self.build_abbreviated_attrs(pos, madden_attrs, ovr)
@@ -2307,6 +2418,9 @@ class RookieEngine:
             'pick_number': pick,
             'logo_path': raw.get('logo_path', ''),
             'portrait_path': raw.get('portrait_path', ''),
+            'awards': raw.get('awards', {}),
+            'stats': raw.get('stats', {}),
+            'conference': raw.get('conference', ''),
             'raw_cfb': raw,
         }
 
@@ -2356,7 +2470,11 @@ class DraftDB:
                                     logo_path TEXT,
                                     portrait_path TEXT,
                                     raw_cfb_json TEXT,
-                                    is_created INTEGER DEFAULT 0
+                                    awards_json TEXT,
+                                    stats_json TEXT,
+                                    conference TEXT,
+                                    is_created INTEGER DEFAULT 0,
+                                    game_version TEXT DEFAULT 'CFB 26'
                                 );
 
                                 CREATE TABLE IF NOT EXISTS learned_weights
@@ -2375,6 +2493,7 @@ class DraftDB:
                                     attr_name TEXT NOT NULL,
                                     predicted_val INTEGER,
                                     actual_val INTEGER,
+                                    game_version TEXT DEFAULT 'Madden 26',
                                     timestamp DATETIME DEFAULT CURRENT_TIMESTAMP
                                 );
 
@@ -2386,6 +2505,7 @@ class DraftDB:
                                     archetype TEXT NOT NULL,
                                     predicted_ovr INTEGER,
                                     actual_ovr INTEGER,
+                                    game_version TEXT DEFAULT 'Madden 26',
                                     timestamp DATETIME DEFAULT CURRENT_TIMESTAMP
                                 );
                                 """)
@@ -2393,11 +2513,22 @@ class DraftDB:
         for col, definition in [
             ('college_jersey', 'INTEGER DEFAULT 0'),
             ('abbrev_attrs_json', 'TEXT'),
+            ('game_version', "TEXT DEFAULT 'CFB 26'"),
+            ('awards_json', 'TEXT'),
+            ('stats_json', 'TEXT'),
+            ('conference', 'TEXT'),
         ]:
             try:
                 self.conn.execute(f"ALTER TABLE players ADD COLUMN {col} {definition}")
             except Exception:
                 pass  # Column already exists
+
+        # Migrate feedback tables
+        for table in ['feedback_history', 'archetype_ovr_feedback']:
+            try:
+                self.conn.execute(f"ALTER TABLE {table} ADD COLUMN game_version TEXT DEFAULT 'Madden 26'")
+            except Exception:
+                pass
 
         # Migrate learned_weights table if it exists with old schema
         try:
@@ -2432,29 +2563,29 @@ class DraftDB:
             """, (pos, attr, val))
         self.conn.commit()
 
-    def add_feedback_entry(self, player_id, pos, attr_name, pred, actual):
+    def add_feedback_entry(self, player_id, pos, attr_name, pred, actual, version='Madden 26'):
         self.conn.execute("""
-            INSERT INTO feedback_history (player_id, pos, attr_name, predicted_val, actual_val)
-            VALUES (?, ?, ?, ?, ?)
-        """, (player_id, pos, attr_name, pred, actual))
+            INSERT INTO feedback_history (player_id, pos, attr_name, predicted_val, actual_val, game_version)
+            VALUES (?, ?, ?, ?, ?, ?)
+        """, (player_id, pos, attr_name, pred, actual, version))
         self.conn.commit()
 
-    def add_archetype_ovr_feedback(self, player_id, pos, archetype, pred, actual):
+    def add_archetype_ovr_feedback(self, player_id, pos, archetype, pred, actual, version='Madden 26'):
         self.conn.execute("""
-            INSERT INTO archetype_ovr_feedback (player_id, pos, archetype, predicted_ovr, actual_ovr)
-            VALUES (?, ?, ?, ?, ?)
-        """, (player_id, pos, archetype, pred, actual))
+            INSERT INTO archetype_ovr_feedback (player_id, pos, archetype, predicted_ovr, actual_ovr, game_version)
+            VALUES (?, ?, ?, ?, ?, ?)
+        """, (player_id, pos, archetype, pred, actual, version))
         self.conn.commit()
 
-    def get_feedback_history(self, pos=None, attr_name=None):
-        query = "SELECT * FROM feedback_history"
-        params = []
+    def get_feedback_history(self, pos=None, attr_name=None, version='Madden 26'):
+        query = "SELECT * FROM feedback_history WHERE game_version = ?"
+        params = [version]
         if pos and attr_name:
-            query += " WHERE pos = ? AND attr_name = ?"
-            params = [pos, attr_name]
+            query += " AND pos = ? AND attr_name = ?"
+            params.extend([pos, attr_name])
         elif pos:
-            query += " WHERE pos = ?"
-            params = [pos]
+            query += " AND pos = ?"
+            params.append(pos)
         
         cur = self.conn.execute(query, params)
         return cur.fetchall()
@@ -2470,29 +2601,32 @@ class DraftDB:
             result[p][attr] = off
         return result
 
-    def save_player(self, d):
+    def save_player(self, d, game_version='CFB 26'):
         self.conn.execute("""
                           INSERT INTO players
                           (draft_year, name, pos, cfb_archetype, madden_archetype, school,
                            class_year, age, height, weight, jersey, college_jersey, race, handedness,
                            throwing_style, proj_round, pick_number, outcome_tag, dev_trait,
                            ovr, college_ovr, attrs_json, abbrev_attrs_json, equipment_json,
-                           logo_path, portrait_path, raw_cfb_json, is_created)
+                           logo_path, portrait_path, raw_cfb_json, awards_json, stats_json, conference, is_created, game_version)
                           VALUES (:draft_year, :name, :pos, :cfb_archetype, :madden_archetype, :school,
                                   :class, :age, :height, :weight, :jersey, :college_jersey, :race, :handedness,
                                   :throwing_style, :proj_round, :pick_number, :outcome_tag, :dev_trait,
                                   :ovr, :college_ovr, :attrs_json, :abbrev_attrs_json, :equipment_json,
-                                  :logo_path, :portrait_path, :raw_cfb_json, 0)
+                                  :logo_path, :portrait_path, :raw_cfb_json, :awards_json, :stats_json, :conference, 0, :game_version)
                           """, {
                               **d,
                               'attrs_json': json.dumps(d.get('attrs', {})),
                               'abbrev_attrs_json': json.dumps(d.get('abbrev_attrs', {})),
                               'equipment_json': json.dumps(d.get('equipment', {})),
                               'raw_cfb_json': json.dumps(d.get('raw_cfb', {})),
+                              'awards_json': json.dumps(d.get('awards', {})),
+                              'stats_json': json.dumps(d.get('stats', {})),
+                              'game_version': game_version
                           })
         self.conn.commit()
 
-    def update_player(self, pid, d):
+    def update_player(self, pid, d, game_version='CFB 26'):
         self.conn.execute("""
                           UPDATE players
                           SET draft_year=:draft_year,
@@ -2521,7 +2655,11 @@ class DraftDB:
                               equipment_json=:equipment_json,
                               logo_path=:logo_path,
                               portrait_path=:portrait_path,
-                              raw_cfb_json=:raw_cfb_json
+                              raw_cfb_json=:raw_cfb_json,
+                              awards_json=:awards_json,
+                              stats_json=:stats_json,
+                              conference=:conference,
+                              game_version=:game_version
                           WHERE id = :id
                           """, {
                               **d,
@@ -2530,6 +2668,9 @@ class DraftDB:
                               'abbrev_attrs_json': json.dumps(d.get('abbrev_attrs', {})),
                               'equipment_json': json.dumps(d.get('equipment', {})),
                               'raw_cfb_json': json.dumps(d.get('raw_cfb', {})),
+                              'awards_json': json.dumps(d.get('awards', {})),
+                              'stats_json': json.dumps(d.get('stats', {})),
+                              'game_version': game_version
                           })
         self.conn.commit()
 
@@ -2539,10 +2680,10 @@ class DraftDB:
         self.conn.commit()
         return new_val
 
-    def get_class(self, year):
+    def get_class(self, year, game_version='CFB 26'):
         cur = self.conn.execute(
-            "SELECT *, raw_cfb_json as raw_json FROM players WHERE draft_year=? ORDER BY pick_number ASC",
-            (int(year),)
+            "SELECT *, raw_cfb_json as raw_json FROM players WHERE draft_year=? AND game_version=? ORDER BY pick_number ASC",
+            (int(year), game_version)
         )
         return [dict(r) for r in cur.fetchall()]
 
@@ -2555,26 +2696,26 @@ class DraftDB:
         self.conn.execute("DELETE FROM players WHERE id=?", (pid,))
         self.conn.commit()
 
-    def get_used_picks(self, year):
+    def get_used_picks(self, year, game_version='CFB 26'):
         cur = self.conn.execute(
-            "SELECT pick_number FROM players WHERE draft_year=? AND pick_number > 0",
-            (int(year),)
+            "SELECT pick_number FROM players WHERE draft_year=? AND game_version=? AND pick_number > 0",
+            (int(year), game_version)
         )
         return {r[0] for r in cur.fetchall()}
 
-    def get_stats(self, year):
+    def get_stats(self, year, game_version='CFB 26'):
         cur = self.conn.execute(
-            "SELECT COUNT(*), AVG(ovr) FROM players WHERE draft_year=?", (int(year),)
+            "SELECT COUNT(*), AVG(ovr) FROM players WHERE draft_year=? AND game_version=?", (int(year), game_version)
         )
         row = cur.fetchone()
         total = row[0] or 0
         avg   = round(row[1] or 0, 1)
         pos_cur = self.conn.execute(
-            "SELECT pos, COUNT(*) FROM players WHERE draft_year=? GROUP BY pos", (int(year),)
+            "SELECT pos, COUNT(*) FROM players WHERE draft_year=? AND game_version=? GROUP BY pos", (int(year), game_version)
         )
         dev_cur = self.conn.execute(
-            "SELECT dev_trait, COUNT(*) FROM players WHERE draft_year=? GROUP BY dev_trait",
-            (int(year),)
+            "SELECT dev_trait, COUNT(*) FROM players WHERE draft_year=? AND game_version=? GROUP BY dev_trait",
+            (int(year), game_version)
         )
         return {
             'total': total, 'avg_ovr': avg,
@@ -2582,9 +2723,9 @@ class DraftDB:
             'dev_counts': dev_cur.fetchall(),
         }
 
-    def import_csv(self, filepath, year, engine, ask_motion_cb=None):
+    def import_csv(self, filepath, year, engine, ask_motion_cb=None, game_version='CFB 26'):
         """
-        Import players from a CFB 26 CSV export.
+        Import players from a CFB CSV export.
         ask_motion_cb: callable(name) → college_motion string or None
                        Used to prompt the user for missing QB motion data.
                        If None or returns None, a random motion is assigned.
@@ -2609,7 +2750,7 @@ class DraftDB:
                         return str(val).strip()
             return ''
 
-        used_picks = self.get_used_picks(year)
+        used_picks = self.get_used_picks(year, game_version)
         imported = skipped = 0
         errors = []
 
@@ -2628,9 +2769,45 @@ class DraftDB:
                            (CFB_ARCHETYPES.get(pos, ['Balanced'])[0])
 
                 school = find(row, 'school', 'college', 'team') or 'Unknown'
+                conference = find(row, 'conference', 'conf') or ''
                 proj_round = find(row, 'round', 'proj round', 'projected round') or 'UDFA'
                 race = find(row, 'race', 'skin') or 'Dark African American'
                 handedness = find(row, 'handedness', 'hand', 'throws') or 'Right'
+                
+                # Awards (could be CSV with names or Yes/No)
+                raw_nat = find(row, 'national award', 'nat award')
+                raw_conf = find(row, 'conference award', 'conf award')
+                
+                # Support multiple national awards if separated by comma or semicolon
+                nat_names = []
+                if len(raw_nat) > 3 and raw_nat.lower() not in ('no', 'yes', 'none'):
+                    # Try splitting by common separators
+                    if ';' in raw_nat:
+                        nat_names = [s.strip() for s in raw_nat.split(';')]
+                    elif ',' in raw_nat:
+                        nat_names = [s.strip() for s in raw_nat.split(',')]
+                    else:
+                        nat_names = [raw_nat]
+
+                awards = {
+                    'national_award': raw_nat.lower() == 'yes' or len(nat_names) > 0,
+                    'national_names': nat_names if len(nat_names) > 0 else (raw_nat if (len(raw_nat) > 3 and raw_nat.lower() not in ('no', 'yes', 'none')) else ''),
+                    'all_american': find(row, 'all american', 'all american').lower() == 'yes',
+                    'conference_award': raw_conf.lower() == 'yes' or (len(raw_conf) > 3 and raw_conf.lower() != 'no'),
+                    'conference_names': raw_conf if (len(raw_conf) > 3 and raw_conf.lower() != 'no' and raw_conf.lower() != 'yes') else ''
+                }
+                
+                # Stats
+                stats = {}
+                for hdr, val in row.items():
+                    if hdr.lower().startswith('stat_'):
+                        key = hdr.lower().replace('stat_', '')
+                        # Check for type suffix if any
+                        is_career = False
+                        if key.endswith('_career'):
+                            key = key.replace('_career', '')
+                            is_career = True
+                        stats[key] = {'val': val, 'is_career': is_career}
 
                 # QB throwing motion
                 col_motion = find(row, 'motion', 'throwing motion', 'college motion',
@@ -2680,6 +2857,7 @@ class DraftDB:
                     'pos':            pos,
                     'cfb_archetype':  cfb_arch,
                     'school':         school,
+                    'conference':     conference,
                     'class':          find(row, 'class', 'year', 'class year') or 'JR',
                     'college_ovr':    college_ovr,
                     'draft_rank':     draft_rank,
@@ -2691,10 +2869,12 @@ class DraftDB:
                     'college_motion': col_motion,
                     'proj_round':     proj_round,
                     'cfb_attrs':      cfb_attrs,
+                    'awards':         awards,
+                    'stats':          stats
                 }
 
                 result = engine.convert_player(raw, used_picks)
-                self.save_player(result)
+                self.save_player(result, game_version=game_version)
                 used_picks.add(result['pick_number'])
                 imported += 1
 
@@ -2703,21 +2883,57 @@ class DraftDB:
 
         return imported, skipped, errors
 
-    def export_csv(self, year, filepath):
-        players = self.get_class(year)
+    def export_csv(self, year, filepath, game_version='CFB 26'):
+        players = self.get_class(year, game_version)
         if not players:
             return
         # Filter out JSON columns for a cleaner CSV
         clean_rows = []
         for p in players:
             d = dict(p)
+            # Flatten awards
+            try:
+                awards = json.loads(d.get('awards_json', '{}'))
+                nat_names = awards.get('national_names')
+                if isinstance(nat_names, list):
+                    d['National Award'] = "; ".join(nat_names)
+                else:
+                    d['National Award'] = nat_names or ('Yes' if awards.get('national_award') else 'No')
+                
+                d['All-American'] = 'Yes' if awards.get('all_american') else 'No'
+                d['Conference Award'] = awards.get('conference_names') or ('Yes' if awards.get('conference_award') else 'No')
+            except:
+                pass
+
+            # Flatten stats (top ones)
+            try:
+                stats = json.loads(d.get('stats_json', '{}'))
+                for k, v in stats.items():
+                    if isinstance(v, dict):
+                        val = v.get('val', '0')
+                        is_career = v.get('is_career', False)
+                        if val and val != '0':
+                            suffix = '_career' if is_career else ''
+                            d[f'Stat_{k}{suffix}'] = val
+                    elif v and v != '0':
+                        d[f'Stat_{k}'] = v
+            except:
+                pass
+
             for k in list(d.keys()):
                 if k.endswith('_json'):
                     d.pop(k)
             clean_rows.append(d)
 
+        # Get all possible keys for the header
+        all_keys = []
+        for r in clean_rows:
+            for k in r.keys():
+                if k not in all_keys:
+                    all_keys.append(k)
+
         with open(filepath, 'w', newline='', encoding='utf-8') as f:
-            w = csv.DictWriter(f, fieldnames=clean_rows[0].keys())
+            w = csv.DictWriter(f, fieldnames=all_keys)
             w.writeheader()
             w.writerows(clean_rows)
 
@@ -2796,6 +3012,7 @@ class ScrollableFrame(tk.Frame):
 DARK   = '#1e1e1e'
 DARK2  = '#2d2d2d'
 ACCENT = '#00bfff'
+BLUE   = '#3498db'
 GREEN  = '#4cd137'
 AMBER  = '#f0ad4e'
 RED    = '#e84118'
@@ -2827,13 +3044,17 @@ class App(tk.Tk):
         self.minsize(1100, 700)
 
         self.year_var = tk.StringVar(value='2026')
+        self.madden_version_var = tk.StringVar(value='Madden 26')
+        self.cfb_version_var = tk.StringVar(value='CFB 26')
         self.db_path  = DB_NAME
 
         self._load_config()
 
         # Initialize DB (either default or from config)
         self.db = DraftDB(self.db_path)
-        self.engine = RookieEngine(self.db)
+        self.engine = RookieEngine(self.db, 
+                                   madden_version=self.madden_version_var.get(),
+                                   cfb_version=self.cfb_version_var.get())
         self.logo_mgr = LogoManager()
         self.portrait_dir = 'player_portraits'
         os.makedirs(self.portrait_dir, exist_ok=True)
@@ -2860,6 +3081,8 @@ class App(tk.Tk):
                 if last:
                     self.db_path = last
                 self.year_var.set(cfg.get('last_year', '2026'))
+                self.madden_version_var.set(cfg.get('madden_version', 'Madden 26'))
+                self.cfb_version_var.set(cfg.get('cfb_version', 'CFB 26'))
                 
                 # Load conversion settings
                 if 'conversion_settings' in cfg:
@@ -2873,6 +3096,8 @@ class App(tk.Tk):
                 json.dump({
                     'last_db': self.db_path,
                     'last_year': self.year_var.get(),
+                    'madden_version': self.madden_version_var.get(),
+                    'cfb_version': self.cfb_version_var.get(),
                     'conversion_settings': self.engine.conversion_settings
                 }, f, indent=4)
         except Exception:
@@ -2893,7 +3118,10 @@ class App(tk.Tk):
         fm.add_command(label='Save Database As…', command=self._save_as_db)
         fm.add_separator()
         fm.add_command(label='Export Class to CSV', command=self._export_csv)
-        fm.add_command(label='Import CSV from CFB 26', command=self._import_csv)
+        
+        cfb_v = self.cfb_version_var.get()
+        madden_v = self.madden_version_var.get()
+        fm.add_command(label=f'Import CSV from {cfb_v}', command=self._import_csv)
         fm.add_separator()
         fm.add_command(label='Exit', command=self._on_close)
         mb.add_cascade(label='File', menu=fm)
@@ -2906,7 +3134,46 @@ class App(tk.Tk):
         vm.add_separator()
         vm.add_command(label='Conversion Settings', command=self.show_conversion_settings)
         mb.add_cascade(label='View', menu=vm)
+        
+        # Version
+        ver_m = tk.Menu(mb, tearoff=0)
+        
+        cfb_sub = tk.Menu(ver_m, tearoff=0)
+        for v in ['CFB 25', 'CFB 26', 'CFB 27']:
+            cfb_sub.add_radiobutton(label=v, variable=self.cfb_version_var, 
+                                   command=self._on_version_change)
+        ver_m.add_cascade(label=f'CFB ({cfb_v})', menu=cfb_sub)
+        
+        madden_sub = tk.Menu(ver_m, tearoff=0)
+        for v in ['Madden 25', 'Madden 26', 'Madden 27']:
+            madden_sub.add_radiobutton(label=v, variable=self.madden_version_var, 
+                                      command=self._on_version_change)
+        ver_m.add_cascade(label=f'Madden ({madden_v})', menu=madden_sub)
+        
+        mb.add_cascade(label='Game Versions', menu=ver_m)
+        
         self.config(menu=mb)
+
+    def _on_version_change(self):
+        self.engine.madden_version = self.madden_version_var.get()
+        self.engine.cfb_version = self.cfb_version_var.get()
+        self._save_config()
+        self._build_toolbar() # Refresh menu labels if they use version strings
+        # Refresh current page to reflect new version data
+        if hasattr(self, 'page') and self.page.winfo_exists():
+            # Identify current page type and refresh
+            title = getattr(self, '_current_page_title', '')
+            if 'Draft Board' in title:
+                self.show_roster()
+            elif 'Creation Mode' in title:
+                self.show_creation_mode()
+            elif 'Dashboard' in title:
+                self.show_dashboard()
+        
+        messagebox.showinfo("Version Updated", 
+                           f"Working Version Set To:\n"
+                           f"CFB: {self.cfb_version_var.get()}\n"
+                           f"Madden: {self.madden_version_var.get()}")
 
     # ---- Page helpers -------------------------------------------------------
 
@@ -2915,6 +3182,7 @@ class App(tk.Tk):
             w.destroy()
 
     def _page_header(self, title, subtitle=None):
+        self._current_page_title = title
         f = tk.Frame(self.page, bg=DARK)
         f.pack(fill='x', padx=20, pady=(12, 4))
         lbl(f, title, font=FONT_TITLE, fg=ACCENT, bg=DARK).pack(side='left')
@@ -2931,7 +3199,9 @@ class App(tk.Tk):
             self.db.close()
             self.db_path = path
             self.db = DraftDB(path)
-            self.engine = RookieEngine(self.db)
+            self.engine = RookieEngine(self.db,
+                                       madden_version=self.madden_version_var.get(),
+                                       cfb_version=self.cfb_version_var.get())
             self._save_config()
             self.title(f'Madden Draft Class Converter — {os.path.basename(path)}')
             self.show_roster()
@@ -2950,7 +3220,9 @@ class App(tk.Tk):
             self.db.close()
             self.db_path = path
             self.db = DraftDB(path)
-            self.engine = RookieEngine(self.db)
+            self.engine = RookieEngine(self.db,
+                                       madden_version=self.madden_version_var.get(),
+                                       cfb_version=self.cfb_version_var.get())
             self._save_config()
             self.title(f'Madden Draft Class Converter — {os.path.basename(path)}')
             self.show_roster()
@@ -2984,7 +3256,7 @@ class App(tk.Tk):
             initialfile=f'DraftClass_{yr}.csv',
             filetypes=[('CSV', '*.csv')])
         if path:
-            self.db.export_csv(yr, path)
+            self.db.export_csv(yr, path, game_version=self.cfb_version_var.get())
             messagebox.showinfo('Export', f'Exported {yr} class to:\n{path}')
 
     def _import_csv(self):
@@ -3011,7 +3283,8 @@ class App(tk.Tk):
             return None  # will be randomised by importer
 
         c, s, errs = self.db.import_csv(
-            path, int(yr), self.engine, ask_motion_cb=ask_motion)
+            path, int(yr), self.engine, ask_motion_cb=ask_motion,
+            game_version=self.cfb_version_var.get())
         self.year_var.set(yr)
         msg = f'Imported {c} players into {yr}.'
         if errs:
@@ -3062,73 +3335,211 @@ class App(tk.Tk):
 
         row_entry(bio, 'Name', 'name', '', 22, 0, 0)
         row_entry(bio, 'School', 'school', '', 22, 0, 2)
-        row_entry(bio, 'Height', 'height', "6'0", 8, 1, 0)
-        row_entry(bio, 'Weight', 'weight', '210', 6, 1, 2)
-        row_entry(bio, 'Jersey', 'jersey', '', 6, 1, 4)
-        row_entry(bio, 'College OVR', 'college_ovr', '75', 6, 2, 0)
-
-        # College jersey number (separate from Madden jersey)
-        lbl(bio, 'College Jersey #:', bg=DARK2, fg=WHITE,
-            font=FONT_SMALL).grid(row=2, column=2, sticky='e', padx=4, pady=3)
-        college_jersey_e = tk.Entry(bio, width=6)
-        college_jersey_e.insert(0, str(edit_data.get('college_jersey',
-                                                     edit_data.get('jersey'))))
-        college_jersey_e.grid(row=2, column=3, sticky='w', padx=4, pady=3)
-        inputs['college_jersey'] = college_jersey_e
-
         # Position dropdown
         pos_var = tk.StringVar(value=edit_data.get('pos', 'QB'))
         pos_var.trace_add('write', lambda *_: _trigger_preview())
         lbl(bio, 'Position:', bg=DARK2, font=FONT_SMALL).grid(row=0, column=4, sticky='e', padx=4)
         pos_cb = ttk.Combobox(bio, textvariable=pos_var, values=ALL_POSITIONS,
-                              width=8, state='readonly')
+                              width=22, state='readonly')
         pos_cb.grid(row=0, column=5, sticky='w', padx=4)
 
+        row_entry(bio, 'Conference', 'conference', '', 22, 1, 0)
+        row_entry(bio, 'Height', 'height', "6'0", 22, 1, 2)
         # Class dropdown
         cls_var = tk.StringVar(value=edit_data.get('class_year', 'JR'))
         cls_var.trace_add('write', lambda *_: _trigger_preview())
         lbl(bio, 'Class:', bg=DARK2, font=FONT_SMALL).grid(row=1, column=4, sticky='e', padx=4)
         ttk.Combobox(bio, textvariable=cls_var, values=CLASS_OPTIONS,
-                     width=10, state='readonly').grid(row=1, column=5, sticky='w', padx=4)
+                     width=22, state='readonly').grid(row=1, column=5, sticky='w', padx=4)
 
+        row_entry(bio, 'Weight', 'weight', '210', 8, 2, 0)
+        row_entry(bio, 'Jersey', 'jersey', '', 6, 2, 2)
         # Race dropdown
         race_var = tk.StringVar(value=edit_data.get('race', 'Dark African American'))
         lbl(bio, 'Race:', bg=DARK2, font=FONT_SMALL).grid(row=2, column=4, sticky='e', padx=4)
         ttk.Combobox(bio, textvariable=race_var, values=RACE_OPTIONS,
                      width=22, state='readonly').grid(row=2, column=5, sticky='w', padx=4)
 
+        row_entry(bio, 'College OVR', 'college_ovr', '75', 22, 3, 0)
+        # College jersey number (separate from Madden jersey)
+        lbl(bio, 'College Jersey #:', bg=DARK2, fg=WHITE,
+            font=FONT_SMALL).grid(row=3, column=2, sticky='e', padx=4, pady=3)
+        college_jersey_e = tk.Entry(bio, width=22)
+        college_jersey_e.insert(0, str(edit_data.get('college_jersey',
+                                                     edit_data.get('jersey'))))
+        college_jersey_e.grid(row=3, column=3, sticky='w', padx=4, pady=3)
+        inputs['college_jersey'] = college_jersey_e
+
         # Round dropdown
         rnd_var = tk.StringVar(value=edit_data.get('proj_round', '1st Round'))
         rnd_var.trace_add('write', lambda *_: _trigger_preview())
-        lbl(bio, 'Proj. Round:', bg=DARK2, font=FONT_SMALL).grid(row=3, column=0, sticky='e', padx=4)
+        lbl(bio, 'Proj. Round:', bg=DARK2, font=FONT_SMALL).grid(row=3, column=4, sticky='e', padx=4)
         ttk.Combobox(bio, textvariable=rnd_var, values=ROUND_OPTIONS,
-                     width=12, state='readonly').grid(row=3, column=1, sticky='w', padx=4)
-
-        # Dev Trait dropdown
-        dev_var = tk.StringVar(value=edit_data.get('dev_trait', 'Auto'))
-        dev_var.trace_add('write', lambda *_: _trigger_preview())
-        lbl(bio, 'Dev Trait:', bg=DARK2, font=FONT_SMALL).grid(row=3, column=4, sticky='e', padx=4)
-        ttk.Combobox(bio, textvariable=dev_var, values=DEV_TRAIT_OPTIONS,
-                     width=12, state='readonly').grid(row=3, column=5, sticky='w', padx=4)
+                     width=22, state='readonly').grid(row=3, column=5, sticky='w', padx=4)
 
         # CFB Archetype
         arch_var = tk.StringVar()
         arch_var.trace_add('write', lambda *_: _trigger_preview())
-        lbl(bio, 'CFB Archetype:', bg=DARK2, font=FONT_SMALL).grid(row=3, column=2, sticky='e', padx=4)
-        arch_cb = ttk.Combobox(bio, textvariable=arch_var, width=20, state='readonly')
-        arch_cb.grid(row=3, column=3, sticky='w', padx=4)
+        lbl(bio, 'CFB Archetype:', bg=DARK2, font=FONT_SMALL).grid(row=4, column=0, sticky='e', padx=4)
+        arch_cb = ttk.Combobox(bio, textvariable=arch_var, width=22, state='readonly')
+        arch_cb.grid(row=4, column=1, sticky='w', padx=4)
+
+        # Dev Trait dropdown
+        dev_var = tk.StringVar(value=edit_data.get('dev_trait', 'Auto'))
+        dev_var.trace_add('write', lambda *_: _trigger_preview())
+        lbl(bio, 'Dev Trait:', bg=DARK2, font=FONT_SMALL).grid(row=4, column=4, sticky='e', padx=4)
+        ttk.Combobox(bio, textvariable=dev_var, values=DEV_TRAIT_OPTIONS,
+                     width=22, state='readonly').grid(row=4, column=5, sticky='w', padx=4)
 
         # ---- Manual Pick Assignment ----
-        lbl(bio, 'Pick # (auto):', bg=DARK2, font=FONT_SMALL).grid(row=4, column=0, sticky='e', padx=4)
-        pick_e = tk.Entry(bio, width=6)
+        lbl(bio, 'Pick # (auto):', bg=DARK2, font=FONT_SMALL).grid(row=5, column=0, sticky='e', padx=4)
+        pick_e = tk.Entry(bio, width=22)
         pick_e.insert(0, str(edit_data.get('pick_number', '0')))
-        pick_e.grid(row=4, column=1, sticky='w', padx=4, pady=3)
+        pick_e.grid(row=5, column=1, sticky='w', padx=4, pady=3)
         inputs['pick_number'] = pick_e
 
         lbl(bio, '(Leave 0 to auto-assign)',
-            bg=DARK2, fg=GREY, font=FONT_TINY).grid(row=4, column=2, columnspan=2, sticky='w', padx=4)
+            bg=DARK2, fg=GREY, font=FONT_TINY).grid(row=5, column=2, sticky='w', padx=4)
 
-        inputs['college_jersey'] = college_jersey_e
+        # ---- Awards & Stats frame --------------------------------------------
+        awards_stats_frame = tk.LabelFrame(self.page, text=' Awards & Optional Stats ',
+                                          bg=DARK2, fg=ACCENT, font=FONT_HEAD)
+        awards_stats_frame.pack(fill='x', padx=20, pady=10)
+
+        as_inner = tk.Frame(awards_stats_frame, bg=DARK2)
+        as_inner.pack(fill='x', padx=10, pady=12)
+
+        # Awards
+        awards_data = json.loads(edit_data.get('awards_json', '{}'))
+        nat_award_var = tk.BooleanVar(value=awards_data.get('national_award', False))
+        conf_award_var = tk.BooleanVar(value=awards_data.get('conference_award', False))
+        all_amer_var = tk.BooleanVar(value=awards_data.get('all_american', False))
+
+        # Support multiple national awards (list)
+        init_nat = awards_data.get('national_names', '')
+        if isinstance(init_nat, list):
+            selected_nat_awards = init_nat
+        else:
+            selected_nat_awards = [init_nat] if init_nat else []
+            
+        nat_names_var = tk.StringVar(value=", ".join(selected_nat_awards) if selected_nat_awards else "None Selected")
+        conf_names_var = tk.StringVar(value=awards_data.get('conference_names', ''))
+
+        nat_award_var.trace_add('write', _trigger_preview)
+        conf_award_var.trace_add('write', _trigger_preview)
+        all_amer_var.trace_add('write', _trigger_preview)
+        conf_names_var.trace_add('write', _trigger_preview)
+
+        # Award Row 1: National Awards
+        tk.Checkbutton(as_inner, text='Nat Award:', variable=nat_award_var,
+                       bg=DARK2, fg=WHITE, selectcolor=DARK, activebackground=DARK2,
+                       activeforeground=WHITE, font=FONT_SMALL).grid(row=0, column=0, sticky='w', padx=5, pady=4)
+        
+        nat_disp_lbl = tk.Label(as_inner, textvariable=nat_names_var, bg=DARK2, fg=GREY, font=FONT_TINY, width=40, anchor='w')
+        nat_disp_lbl.grid(row=0, column=1, sticky='w', padx=5, pady=4)
+
+        def open_awards_dialog():
+            d = tk.Toplevel(self)
+            d.title("Select National Awards")
+            d.geometry("400x500")
+            d.configure(bg=DARK)
+            d.transient(self)
+            d.grab_set()
+
+            lbl(d, "Select National Awards", font=FONT_HEAD, pady=10).pack()
+            sf = ScrollableFrame(d, bg=DARK)
+            sf.pack(fill='both', expand=True, padx=10, pady=10)
+
+            vars = {}
+            for award in NATIONAL_AWARDS:
+                bv = tk.BooleanVar(value=award in selected_nat_awards)
+                cb = tk.Checkbutton(sf.inner, text=award, variable=bv, bg=DARK, fg=WHITE, 
+                                   selectcolor=DARK, activebackground=DARK, font=FONT_SMALL)
+                cb.pack(anchor='w', padx=10, pady=2)
+                vars[award] = bv
+
+            def apply():
+                nonlocal selected_nat_awards
+                selected_nat_awards = [a for a, v in vars.items() if v.get()]
+                if selected_nat_awards:
+                    nat_names_var.set(", ".join(selected_nat_awards))
+                    nat_award_var.set(True)
+                else:
+                    nat_names_var.set("None Selected")
+                    nat_award_var.set(False)
+                d.destroy()
+                _trigger_preview()
+
+            btn(d, "Apply Selection", apply, bg=ACCENT, fg=DARK).pack(pady=10)
+
+        btn(as_inner, 'Select...', open_awards_dialog, bg='#444').grid(row=0, column=2, padx=5, pady=4)
+
+        # Award Row 2: Conference & All-American
+        tk.Checkbutton(as_inner, text='Conf Award:', variable=conf_award_var,
+                       bg=DARK2, fg=WHITE, selectcolor=DARK, activebackground=DARK2,
+                       activeforeground=WHITE, font=FONT_SMALL).grid(row=1, column=0, sticky='w', padx=5, pady=4)
+        tk.Entry(as_inner, textvariable=conf_names_var, width=25).grid(row=1, column=1, sticky='w', padx=5, pady=4)
+
+        tk.Checkbutton(as_inner, text='All-American', variable=all_amer_var,
+                       bg=DARK2, fg=WHITE, selectcolor=DARK, activebackground=DARK2,
+                       activeforeground=WHITE, font=FONT_SMALL).grid(row=1, column=2, sticky='w', padx=5, pady=4)
+
+        # Stats
+        stats_data = json.loads(edit_data.get('stats_json', '{}'))
+        stats_vars = {} # Stores {'key': (entry_widget, career_bool_var)}
+
+        def open_stats_dialog():
+            d = tk.Toplevel(self)
+            d.title(f"Stats for {inputs['name'].get()}")
+            d.geometry("500x550")
+            d.configure(bg=DARK)
+            d.transient(self)
+            d.grab_set()
+
+            lbl(d, "Enter Optional College Stats", font=FONT_HEAD, pady=10).pack()
+            
+            sf = ScrollableFrame(d, bg=DARK)
+            sf.pack(fill='both', expand=True, padx=10, pady=10)
+            
+            # Common stats to track
+            common_stats = [
+                ('Passing Yards', 'pass_yds'), ('Passing TDs', 'pass_tds'), ('Interceptions (Thrown)', 'pass_int'),
+                ('Completion %', 'pass_pct'), ('Rushing Yards', 'rush_yds'), ('Rushing TDs', 'rush_tds'),
+                ('Receptions', 'rec'), ('Receiving Yards', 'rec_yds'), ('Receiving TDs', 'rec_tds'),
+                ('Tackles', 'tackles'), ('TFLs', 'tfl'), ('Sacks', 'sacks'), ('Interceptions (Def)', 'def_int'),
+                ('Pass Deflections', 'pdef'), ('Forced Fumbles', 'ffum')
+            ]
+            
+            entries = {}
+            for i, (label, key) in enumerate(common_stats):
+                f = tk.Frame(sf.inner, bg=DARK)
+                f.pack(fill='x', pady=4)
+                lbl(f, label + ":", width=22, anchor='e').pack(side='left', padx=10)
+                
+                curr = stats_data.get(key, {})
+                if not isinstance(curr, dict): curr = {'val': curr or '0', 'is_career': False}
+                
+                e = tk.Entry(f, width=12)
+                e.insert(0, str(curr.get('val', '0')))
+                e.pack(side='left', padx=10)
+                
+                cv = tk.BooleanVar(value=curr.get('is_career', False))
+                tk.Checkbutton(f, text="Career", variable=cv, bg=DARK, fg=GREY, selectcolor=DARK, activebackground=DARK).pack(side='left', padx=10)
+                
+                entries[key] = (e, cv)
+
+            def save_stats():
+                for k, (e, cv) in entries.items():
+                    stats_vars[k] = {'val': e.get(), 'is_career': cv.get()}
+                d.destroy()
+                _trigger_preview()
+
+            btn(d, "Close & Apply", save_stats, bg=ACCENT, fg=DARK).pack(pady=10)
+
+        # Stats Button
+        stats_btn = btn(as_inner, '📊 Enter College Stats', open_stats_dialog, bg=BLUE)
+        stats_btn.grid(row=2, column=0, columnspan=3, pady=10, sticky='w', padx=5)
+
 
         # ---- QB-specific fields ---------------------------------------------
         qb_frame = tk.LabelFrame(self.page, text=' QB Details ',
@@ -3362,6 +3773,7 @@ class App(tk.Tk):
                     'pos': pos,
                     'cfb_archetype': arch_var.get(),
                     'school': inputs['school'].get().strip(),
+                    'conference': inputs['conference'].get().strip(),
                     'class': cls_var.get(),
                     'college_ovr': int(inputs['college_ovr'].get() or 75),
                     'height': inputs['height'].get() or "6'0",
@@ -3377,9 +3789,24 @@ class App(tk.Tk):
                     'cfb_attrs': cfb_attrs,
                     'logo_path': logo_path[0],
                     'portrait_path': portrait_path[0],
+                    'awards': {
+                        'national_award': nat_award_var.get(),
+                        'national_names': selected_nat_awards,
+                        'conference_award': conf_award_var.get(),
+                        'conference_names': conf_names_var.get(),
+                        'all_american': all_amer_var.get()
+                    },
+                    'stats': {k: v for k, v in stats_vars.items()}
                 }
 
-                used = self.db.get_used_picks(raw['draft_year'])
+                # If stats were not edited in this session but exist in edit_data, merge them
+                if is_edit:
+                    old_stats = json.loads(edit_data.get('stats_json', '{}'))
+                    for k, v in old_stats.items():
+                        if k not in raw['stats']:
+                            raw['stats'][k] = v
+
+                used = self.db.get_used_picks(raw['draft_year'], game_version=self.cfb_version_var.get())
                 if is_edit:
                     # Remove this player's current pick from "used" so it can be reassigned
                     if edit_data.get('pick_number'):
@@ -3388,10 +3815,10 @@ class App(tk.Tk):
                 result = self.engine.convert_player(raw, used)
 
                 if is_edit:
-                    self.db.update_player(edit_id, result)
+                    self.db.update_player(edit_id, result, game_version=self.cfb_version_var.get())
                     messagebox.showinfo('Saved', f'{name} updated!', parent=self)
                 else:
-                    self.db.save_player(result)
+                    self.db.save_player(result, game_version=self.cfb_version_var.get())
                     messagebox.showinfo('Saved',
                                         f'{name} added!\n'
                                         f'Pick #{result["pick_number"]} | '
@@ -3458,7 +3885,7 @@ class App(tk.Tk):
         self._roster_tree.tag_configure('STD',     foreground='#000000')
 
         self._roster_map = {}
-        players = self.db.get_class(year)
+        players = self.db.get_class(year, game_version=self.cfb_version_var.get())
         for p in players:
             tag_map = {
                 'GENERATIONAL': 'GEN', 'SLEEPER': 'SLEEPER',
@@ -3616,7 +4043,10 @@ class App(tk.Tk):
                 for arch, ent in arch_entries.items():
                     actual_arch_ovrs[arch] = int(ent.get())
                 
-                self.engine.learn_from_feedback(pos, actual_attrs, player, actual_arch_ovrs)
+                version = getattr(self, 'madden_version_var', None)
+                v_str = version.get() if version else 'Madden 26'
+                
+                self.engine.learn_from_feedback(pos, actual_attrs, player, actual_arch_ovrs, v_str)
                 self.db.save_learned_weights(pos, self.engine.learned_offsets[pos])
                 
                 messagebox.showinfo("Success", "Feedback saved! The converter will now be more accurate for this position.")
@@ -3691,7 +4121,7 @@ class App(tk.Tk):
             for i in tree.get_children():
                 tree.delete(i)
             checklist_map.clear()
-            ps = self.db.get_class(year)
+            ps = self.db.get_class(year, game_version=self.cfb_version_var.get())
             if not ps:
                 return
             for p in ps:
@@ -3800,6 +4230,53 @@ class App(tk.Tk):
             mf(bio_f, 'CFB Arch:', p.get('cfb_archetype',''),3, 0)
             mf(bio_f, 'M26 Arch:', p.get('madden_archetype',''), 3, 1)
             mf(bio_f, 'Outcome:',  p.get('outcome_tag',''),  4, 2)
+            mf(bio_f, 'Conference:', p.get('conference', 'None'), 4, 1)
+
+            # Awards & Stats section
+            aw_f = tk.LabelFrame(det, text=' Awards & Stats ', bg=DARK, fg=ACCENT, font=FONT_HEAD)
+            aw_f.pack(fill='x', pady=4)
+
+            # Flatten awards
+            try:
+                awards = json.loads(p.get('awards_json', '{}'))
+                stats = json.loads(p.get('stats_json', '{}'))
+            except:
+                awards, stats = {}, {}
+
+            aw_str = []
+            if awards.get('national_award'):
+                names = awards.get('national_names')
+                if isinstance(names, list):
+                    aw_str.extend(names)
+                elif names:
+                    aw_str.append(names)
+                else:
+                    aw_str.append("National Award")
+            if awards.get('all_american'): aw_str.append("All-American")
+            if awards.get('conference_award'):
+                name = awards.get('conference_names')
+                aw_str.append(f"Conference Award ({name})" if name else "Conference Award")
+            
+            tk.Label(aw_f, text="Awards: " + (", ".join(aw_str) if aw_str else "None"),
+                     font=FONT_SMALL, bg=DARK, fg=WHITE).pack(anchor='w', padx=10, pady=2)
+            
+            # Show top stats if they exist
+            stat_items = []
+            for k, v in stats.items():
+                if isinstance(v, dict):
+                    val = v.get('val', '0')
+                    is_career = v.get('is_career', False)
+                    if val and val != '0':
+                        suffix = ' (Career)' if is_career else ''
+                        stat_items.append(f"{k.replace('_', ' ').title()}: {val}{suffix}")
+                elif v and v != '0':
+                    stat_items.append(f"{k.replace('_', ' ').title()}: {v}")
+            
+            if stat_items:
+                st_txt = "Stats: " + " | ".join(stat_items)
+                tk.Label(aw_f, text=st_txt, font=FONT_TINY, bg=DARK, fg=GREY, wraplength=800, justify='left').pack(anchor='w', padx=10, pady=2)
+            else:
+                tk.Label(aw_f, text="Stats: None provided", font=FONT_TINY, bg=DARK, fg=GREY).pack(anchor='w', padx=10, pady=2)
 
             if p['pos'] == 'QB':
                 mf(bio_f, 'Throws:',   p.get('handedness','Right'),    4, 0)
@@ -3972,7 +4449,7 @@ class App(tk.Tk):
     def show_dashboard(self):
         self._clear()
         year  = self.year_var.get()
-        stats = self.db.get_stats(year)
+        stats = self.db.get_stats(year, game_version=self.cfb_version_var.get())
         self._page_header(f'{year} Class Dashboard',
                           f'{stats["total"]} players')
 
@@ -4050,6 +4527,20 @@ class App(tk.Tk):
 
         settings = self.engine.conversion_settings
         
+        # 0. Version Settings
+        v_frame = tk.LabelFrame(inner, text=" Game Versions ", bg=DARK, fg=WHITE, font=FONT_HEAD, padx=10, pady=10)
+        v_frame.pack(fill='x', pady=5)
+        
+        lbl(v_frame, "CFB Version:", bg=DARK, width=30, anchor='w').grid(row=0, column=0, padx=5, pady=2)
+        cfb_v_combo = ttk.Combobox(v_frame, textvariable=self.cfb_version_var, values=['CFB 25', 'CFB 26', 'CFB 27'], state='readonly', width=12)
+        cfb_v_combo.grid(row=0, column=1, padx=5, pady=2)
+        cfb_v_combo.bind("<<ComboboxSelected>>", lambda e: self._on_version_change())
+        
+        lbl(v_frame, "Madden Version:", bg=DARK, width=30, anchor='w').grid(row=1, column=0, padx=5, pady=2)
+        madden_v_combo = ttk.Combobox(v_frame, textvariable=self.madden_version_var, values=['Madden 25', 'Madden 26', 'Madden 27'], state='readonly', width=12)
+        madden_v_combo.grid(row=1, column=1, padx=5, pady=2)
+        madden_v_combo.bind("<<ComboboxSelected>>", lambda e: self._on_version_change())
+
         # 1. Draft-Wide Settings
         d_frame = tk.LabelFrame(inner, text=" Draft Global Settings ", bg=DARK, fg=AMBER, font=FONT_HEAD, padx=10, pady=10)
         d_frame.pack(fill='x', pady=5)
@@ -4091,7 +4582,7 @@ class App(tk.Tk):
         adv_frame = tk.LabelFrame(inner, text=" Advanced Adjustments ", bg=DARK, fg=GREY, font=FONT_HEAD, padx=10, pady=10)
         adv_frame.pack(fill='x', pady=5)
         
-        # Tabs for Positional, Archetype, Individual
+        # Tabs for Positional, Archetype, Individual, Conferences
         tabs = ttk.Notebook(adv_frame)
         tabs.pack(fill='both', expand=True, pady=5)
         
@@ -4099,6 +4590,11 @@ class App(tk.Tk):
         pos_adjs = copy.deepcopy(adj.get('positional', {}))
         arch_adjs = copy.deepcopy(adj.get('archetype', {}))
         ind_adjs = copy.deepcopy(adj.get('individual', {}))
+        conf_prestige = copy.deepcopy(settings.get('conferences', {
+            'SEC': 2.5, 'Big Ten': 2.5, 'Big 12': 1.5, 'ACC': 1.5, 
+            'Pac-12': 1.2, 'AAC': 0.5, 'MWC': 0.3, 'MAC': -0.5, 
+            'Sun Belt': -0.5, 'C-USA': -0.8, 'Independents': 1.0
+        }))
 
         def create_adj_ui(parent, current_adjs, all_categories, all_attrs_func):
             # Category selection (Position or Archetype)
@@ -4362,6 +4858,28 @@ class App(tk.Tk):
         
         ovr_pos_combo.set('QB')
 
+        # 5e. Conference Prestige Tab
+        conf_tab = tk.Frame(tabs, bg=DARK)
+        tabs.add(conf_tab, text=' Conferences ')
+        
+        lbl(conf_tab, "Adjust Conference Draft Prestige (Positive = earlier picks)", fg=GREY, font=FONT_TINY).pack(pady=5)
+        
+        conf_inner = ScrollableFrame(conf_tab, bg=DARK)
+        conf_inner.pack(fill='both', expand=True, padx=10, pady=5)
+        
+        conf_entries = {}
+        # Sort conferences so they appear consistently
+        sorted_confs = sorted(list(conf_prestige.keys()))
+        for i, conf in enumerate(sorted_confs):
+            r, c = divmod(i, 2)
+            f = tk.Frame(conf_inner.inner, bg=DARK)
+            f.grid(row=r, column=c, sticky='w', padx=10, pady=2)
+            lbl(f, f"{conf}:", bg=DARK, width=15, anchor='w').pack(side='left')
+            e = tk.Entry(f, width=6)
+            e.insert(0, str(conf_prestige.get(conf, 0.0)))
+            e.pack(side='left', padx=5)
+            conf_entries[conf] = e
+
         def save_settings():
             try:
                 save_pos()
@@ -4394,6 +4912,19 @@ class App(tk.Tk):
                     except ValueError: pass
                 s['adjustments']['individual'] = new_ind
                 s['ovr_formulas'] = ovr_formulas
+                
+                # Save conference prestige
+                new_conf_prestige = {}
+                for c, e in conf_entries.items():
+                    try: new_conf_prestige[c] = float(e.get())
+                    except: pass
+                s['conferences'] = new_conf_prestige
+                
+                self.engine.cfb_version = self.cfb_version_var.get()
+                self.engine.madden_version = self.madden_version_var.get()
+                
+                # Refresh toolbar to update import label
+                self._build_toolbar()
                 
                 self._save_config()
                 messagebox.showinfo("Success", "Settings saved!")
