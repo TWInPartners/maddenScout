@@ -3,6 +3,12 @@
     "last_year": "2030",
     "madden_version": "Madden 27",
     "cfb_version": "CFB 27",
+    "internet_enabled": true,
+    "data_collection": {
+        "nfl_draft": false,
+        "rookie_ratings": true,
+        "combine_stats": true
+    },
     "conversion_settings": {
         "retention": {
             "athletic": 0.98,
